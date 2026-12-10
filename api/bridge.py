@@ -1,5 +1,6 @@
 """API bridge for PyWebView - handles threading and JS communication."""
 import json
+import os
 import sys
 import threading
 
@@ -142,15 +143,29 @@ class Api:
         except Exception as e:
             return {"success": False, "error": str(e)}
 
+    def _validate_path(self, file_path):
+        """Ensure the requested path is inside the download folder."""
+        download_folder = os.path.realpath(self.downloader.song_dir)
+        requested = os.path.realpath(file_path)
+        if not requested.startswith(download_folder + os.sep) and requested != download_folder:
+            return False, f"Access denied: path outside download folder"
+        return True, requested
+
     def play_audio(self, file_path):
         try:
-            return _open_platform(file_path)
+            ok, result = self._validate_path(file_path)
+            if not ok:
+                return {"success": False, "error": result}
+            return _open_platform(result)
         except Exception as e:
             return {"success": False, "error": str(e)}
 
     def show_in_folder(self, file_path):
         try:
-            result = _open_platform(file_path, reveal=True)
+            ok, result = self._validate_path(file_path)
+            if not ok:
+                return {"success": False, "error": result}
+            result = _open_platform(result, reveal=True)
             return result
         except Exception as e:
             return {"success": False, "error": str(e)}
