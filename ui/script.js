@@ -5,6 +5,26 @@ let currentFormat = 'm4a';
 let downloadOptions = { cover: true, metadata: true };
 let darkMode = false;
 
+// Escape HTML to prevent XSS from user-controlled data (titles, authors, etc.)
+function escapeHtml(str) {
+    if (str == null) return '';
+    const div = document.createElement('div');
+    div.textContent = String(str);
+    return div.innerHTML;
+}
+
+// Sanitize a URL for safe use in CSS url() — only allow http/https/data schemes
+function safeThumbnailUrl(url) {
+    if (!url) return '';
+    try {
+        const u = new URL(url);
+        if (u.protocol !== 'http:' && u.protocol !== 'https:' && u.protocol !== 'data:') return '';
+        return u.href;
+    } catch (e) {
+        return '';
+    }
+}
+
 // ===========================================================================
 // Appearance (Light / Dark / System)
 // Persisted in settings.json via the same get_settings/save_settings API
@@ -249,11 +269,11 @@ function displayPlaylistInfo(p) {
     const count = document.getElementById('playlist-count');
     
     if (!preview) return;
-    if (p.thumbnail) { thumb.style.backgroundImage = `url('${p.thumbnail}')`; thumb.innerHTML = ''; } 
+    if (p.thumbnail) { thumb.style.backgroundImage = `url('${safeThumbnailUrl(p.thumbnail)}')`; thumb.innerHTML = ''; } 
     else { thumb.style.backgroundImage = ''; thumb.innerHTML = '<i class="fas fa-list"></i>'; }
     if (title) title.textContent = p.title || 'Unknown Playlist';
-    if (author) author.innerHTML = `<i class="fas fa-user"></i> By: ${p.author || 'Unknown'}`;
-    if (count) count.innerHTML = `<i class="fas fa-clock"></i> ${p.video_count || 0} videos`;
+    if (author) { author.innerHTML = '<i class="fas fa-user"></i>'; author.insertAdjacentText('beforeend', ' By: ' + escapeHtml(p.author || 'Unknown')); }
+    if (count) count.textContent = `${escapeHtml(p.video_count || 0)} videos`;
     preview.style.display = 'block';
 }
 
@@ -340,16 +360,13 @@ function displayVideoInfo(v) {
     const description = document.getElementById('video-description');
     if (!preview) return;
 
-    if (v.thumbnail) { thumb.style.backgroundImage = `url('${v.thumbnail}')`; thumb.innerHTML = ''; } 
+    if (v.thumbnail) { thumb.style.backgroundImage = `url('${safeThumbnailUrl(v.thumbnail)}')`; thumb.innerHTML = ''; } 
     else { thumb.style.backgroundImage = ''; thumb.innerHTML = '<i class="fab fa-youtube"></i>'; }
 
     if (title) title.textContent = v.title || 'Unknown Title';
-    if (author) {
-        const label = v.is_playlist ? 'Playlist by' : 'Author';
-        author.innerHTML = `<i class="fas fa-${v.is_playlist ? 'list' : 'user'}"></i> ${label}: ${v.author || 'Unknown'}`;
-    }
-    if (duration) duration.innerHTML = `<i class="fas fa-clock"></i> ${v.duration || 'Unknown'}`;
-    if (date) date.innerHTML = `<i class="fas fa-calendar"></i> ${v.upload_date || 'Unknown'}`;
+    if (author) { author.innerHTML = `<i class="fas fa-${v.is_playlist ? 'list' : 'user'}"></i>`; author.insertAdjacentText('beforeend', ' ' + escapeHtml(label) + ': ' + escapeHtml(v.author || 'Unknown')); }
+    if (duration) duration.textContent = escapeHtml(v.duration || 'Unknown');
+    if (date) date.textContent = escapeHtml(v.upload_date || 'Unknown');
     if (description) description.textContent = v.description || 'No description available';
 
     preview.style.display = 'block';
@@ -459,27 +476,36 @@ function displayDownloadHistory(history) {
         list.innerHTML = `<div class="empty-state"><i class="fas fa-clock-rotate-left"></i><p>No downloads yet</p></div>`;
         return;
     }
-    list.innerHTML = history.map(item => `
-        <div class="history-item">
-            <div class="history-thumb" style="${item.thumbnail ? `background-image:url('${item.thumbnail}')` : ''}">
-                ${!item.thumbnail ? '<i class="fas fa-music"></i>' : ''}
-            </div>
-            <div class="history-info">
-                <div class="history-title">${item.title || 'Unknown'}</div>
-                <div class="history-details">
-                    ${(item.duration || 'Unknown')} · ${(item.format || 'm4a').toUpperCase()} · ${(item.size || 'Unknown')} · ${(item.timestamp || 'Unknown')}
+    list.innerHTML = history.map(item => {
+        const safeTitle = escapeHtml(item.title || 'Unknown');
+        const safeThumb = safeThumbnailUrl(item.thumbnail);
+        const safeDuration = escapeHtml(item.duration || 'Unknown');
+        const safeFormat = escapeHtml(item.format || 'm4a');
+        const safeSize = escapeHtml(item.size || 'Unknown');
+        const safeTimestamp = escapeHtml(item.timestamp || 'Unknown');
+        const safeFilePath = (item.file_path || '').replace(/'/g, "\\'");
+        return `
+            <div class="history-item">
+                <div class="history-thumb" style="${safeThumb ? `background-image:url('${safeThumb}')` : ''}">
+                    ${!safeThumb ? '<i class="fas fa-music"></i>' : ''}
+                </div>
+                <div class="history-info">
+                    <div class="history-title">${safeTitle}</div>
+                    <div class="history-details">
+                        ${safeDuration} · ${safeFormat.toUpperCase()} · ${safeSize} · ${safeTimestamp}
+                    </div>
+                </div>
+                <div class="history-actions">
+                    <button class="history-btn" onclick="playAudio('${safeFilePath}')" title="Play">
+                        <i class="fas fa-play"></i>
+                    </button>
+                    <button class="history-btn" onclick="showInFolder('${safeFilePath}')" title="Show in folder">
+                        <i class="fas fa-folder-open"></i>
+                    </button>
                 </div>
             </div>
-            <div class="history-actions">
-                <button class="history-btn" onclick="playAudio('${(item.file_path || '').replace(/'/g, "\\'")}')" title="Play">
-                    <i class="fas fa-play"></i>
-                </button>
-                <button class="history-btn" onclick="showInFolder('${(item.file_path || '').replace(/'/g, "\\'")}')" title="Show in folder">
-                    <i class="fas fa-folder-open"></i>
-                </button>
-            </div>
-        </div>
-    `).join('');
+        `;
+    }).join('');
 }
 
 // ===========================================================================
@@ -537,7 +563,10 @@ function toast(message, type = 'info') {
     document.querySelectorAll('.toast').forEach(t => t.remove());
     const el = document.createElement('div');
     el.className = `toast toast-${type}`;
-    el.innerHTML = `<i class="fas fa-${icons[type] || icons.info}"></i><span>${message}</span>`;
+    el.innerHTML = `<i class="fas fa-${icons[type] || icons.info}"></i>`;
+    const span = document.createElement('span');
+    span.textContent = message;
+    el.appendChild(span);
     document.body.appendChild(el);
     setTimeout(() => el.remove(), 3000);
 }
