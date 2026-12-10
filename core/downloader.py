@@ -34,6 +34,7 @@ class YouTubeAudioDownloader:
 
         self.download_history = self.load_download_history()
         self.progress_queue = queue.Queue()
+        self.video_info_cache = {}
 
     # ===========================================================================
     # Settings & History Management
@@ -135,6 +136,10 @@ class YouTubeAudioDownloader:
         if is_playlist_url(url):
             return self.get_playlist_info(url)
 
+        # Return cached result if available (avoids duplicate fetches per download)
+        if url in self.video_info_cache:
+            return self.video_info_cache[url]
+
         ydl_opts = {"quiet": True, "no_warnings": True}
         setup_authentication(ydl_opts)
 
@@ -156,7 +161,7 @@ class YouTubeAudioDownloader:
             if description:
                 description = description[:200] + "..."
 
-            return {
+            result = {
                 "success": True,
                 "data": {
                     "title": info.get("title", "Unknown Title"),
@@ -169,6 +174,8 @@ class YouTubeAudioDownloader:
                     "like_count": info.get("like_count", 0),
                 },
             }
+            self.video_info_cache[url] = result
+            return result
         except Exception as e:
             return {"success": False, "error": str(e)}
 
