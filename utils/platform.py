@@ -17,7 +17,7 @@ def open_file(path, reveal=False):
     try:
         if sys.platform == "win32":
             if reveal:
-                subprocess.Popen(f'explorer /select, "{path}"')
+                subprocess.Popen(["explorer", "/select," + path])
             else:
                 os.startfile(path)
         elif sys.platform == "darwin":
