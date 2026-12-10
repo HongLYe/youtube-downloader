@@ -136,7 +136,7 @@ class Api:
                 folder_path = result[0]
                 self.downloader.song_dir = folder_path
                 self.downloader.settings["download_folder"] = folder_path
-                self.downloader.save_settings({})
+                self.downloader.save_settings({"download_folder": folder_path})
                 return {"success": True, "folder": folder_path}
             return {"success": False, "error": "No folder selected"}
         except Exception as e:
