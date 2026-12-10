@@ -1,13 +1,28 @@
 # ===========================================================================
 # YouTube Audio Downloader — Entry Point
 # ===========================================================================
+import shutil
+import sys
+
 import webview
 
 from core import YouTubeAudioDownloader
 from api.bridge import Api
 
 
+def check_ffmpeg():
+    """Verify FFmpeg is available on PATH before starting the app."""
+    if shutil.which("ffmpeg") is None:
+        print("ERROR: FFmpeg is not installed or not available in PATH.", file=sys.stderr)
+        print("Install FFmpeg and try again:", file=sys.stderr)
+        print("  Windows: winget install ffmpeg  (or add ffmpeg to PATH)", file=sys.stderr)
+        print("  macOS:   brew install ffmpeg", file=sys.stderr)
+        print("  Linux:   sudo apt install ffmpeg", file=sys.stderr)
+        sys.exit(1)
+
+
 def main():
+    check_ffmpeg()
     downloader = YouTubeAudioDownloader()
     api = Api(downloader)
 
