@@ -16,7 +16,6 @@
         })();
     </script>
     <link rel="stylesheet" href="styles.css">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 </head>
 <body>
     <div class="app">
@@ -24,14 +23,14 @@
         <div class="titlebar">
             <div class="titlebar-left">
                 <div class="traffic-lights">
-                    <div class="traffic-close" onclick="window.pywebview?.api.close_app()"></div>
-                    <div class="traffic-minimize" onclick="window.pywebview?.api.minimize_app()"></div>
-                    <div class="traffic-maximize" onclick="window.pywebview?.api.toggle_fullscreen()"></div>
+                    <div class="traffic-close" role="button" tabindex="0" onclick="window.pywebview?.api.close_app()"></div>
+                    <div class="traffic-minimize" role="button" tabindex="0" onclick="window.pywebview?.api.minimize_app()"></div>
+                    <div class="traffic-maximize" role="button" tabindex="0" onclick="window.pywebview?.api.toggle_fullscreen()"></div>
                 </div>
             </div>
             <div class="titlebar-center" id="toolbar-title">Download Audio</div>
             <div class="titlebar-right">
-                <i class="fas fa-search" id="titlebar-search-btn" title="Search"></i>
+                <img src="icons/search.svg" class="icon" id="titlebar-search-btn" title="Search" role="button" tabindex="0">
             </div>
         </div>
 
@@ -41,7 +40,7 @@
             <div class="sidebar">
                 <div class="sidebar-header">
                     <div class="sidebar-title">
-                        <i class="fab fa-youtube"></i>
+                        <img src="icons/youtube.svg" class="icon">
                         <span>Music Downloader</span>
                     </div>
                 </div>
@@ -49,31 +48,31 @@
                 <div class="sidebar-nav">
                     <div class="nav-group-label">Main</div>
                     <div class="nav-item active" data-section="download-section">
-                        <i class="fas fa-download"></i>
+                        <img src="icons/download.svg" class="icon">
                         <span>Download Audio</span>
                     </div>
-                    <div class="nav-item" data-section="playlist-section">
-                        <i class="fas fa-list"></i>
+                    <div class="nav-item" role="button" tabindex="0" data-section="playlist-section">
+                        <img src="icons/list.svg" class="icon">
                         <span>Playlist Download</span>
                     </div>
                     
                     <div class="nav-group-label">Library</div>
-                    <div class="nav-item" data-section="history-section">
-                        <i class="fas fa-history"></i>
+                    <div class="nav-item" role="button" tabindex="0" data-section="history-section">
+                        <img src="icons/history.svg" class="icon">
                         <span>Download History</span>
                     </div>
                     
                     <div class="nav-group-label">Settings</div>
-                    <div class="nav-item" data-section="preferences-section">
-                        <i class="fas fa-cog"></i>
+                    <div class="nav-item" role="button" tabindex="0" data-section="preferences-section">
+                        <img src="icons/cog.svg" class="icon">
                         <span>Preferences</span>
                     </div>
-                    <div class="nav-item" data-section="folder-section">
-                        <i class="fas fa-folder"></i>
+                    <div class="nav-item" role="button" tabindex="0" data-section="folder-section">
+                        <img src="icons/folder.svg" class="icon">
                         <span>Download Folder</span>
                     </div>
-                    <div class="nav-item" data-section="about-section">
-                        <i class="fas fa-info-circle"></i>
+                    <div class="nav-item" role="button" tabindex="0" data-section="about-section">
+                        <img src="icons/info-circle.svg" class="icon">
                         <span>About</span>
                     </div>
                 </div>
@@ -105,7 +104,7 @@
                 <!-- Search Overlay -->
                 <div class="search-overlay" id="search-overlay">
                     <div class="search-box">
-                        <i class="fas fa-search"></i>
+                        <img src="icons/search.svg" class="icon">
                         <input type="text" id="search-input" placeholder="Search...">
                         <span id="search-shortcut">⌘F</span>
                     </div>
@@ -122,36 +121,36 @@
                             
                             <div class="card">
                                 <div class="card-header">
-                                    <i class="fas fa-link"></i>
+                                    <img src="icons/link.svg" class="icon">
                                     YouTube URL
                                 </div>
                                 <div class="url-row">
                                     <input type="text" id="url-input" class="url-input" placeholder="Paste YouTube video URL here...">
                                     <button class="btn-paste" id="paste-btn" title="Paste from clipboard">
-                                        <i class="fas fa-paste"></i>
+                                        <img src="icons/paste.svg" class="icon">
                                     </button>
                                 </div>
                             </div>
 
                             <div id="video-preview-card" class="card" style="display: none;">
                                 <div class="card-header">
-                                    <i class="fas fa-info-circle"></i>
+                                    <img src="icons/info-circle.svg" class="icon">
                                     Video Info
                                 </div>
                                 <div class="video-preview">
                                     <div id="video-thumbnail" class="video-thumb">
-                                        <i class="fab fa-youtube"></i>
+                                        <img src="icons/youtube.svg" class="icon">
                                     </div>
                                     <div class="video-meta">
                                         <div id="video-title" class="video-title">Video Title</div>
                                         <div id="video-author" class="video-details">
-                                            <i class="fas fa-user"></i> Author: Unknown
+                                            <img src="icons/user.svg" class="icon"> Author: Unknown
                                         </div>
                                         <div id="video-duration" class="video-details">
-                                            <i class="fas fa-clock"></i> 0:00
+                                            <img src="icons/clock.svg" class="icon"> 0:00
                                         </div>
                                         <div id="video-date" class="video-details">
-                                            <i class="fas fa-calendar"></i> Date: Unknown
+                                            <img src="icons/calendar.svg" class="icon"> Date: Unknown
                                         </div>
                                         <div id="video-description" class="video-description">
                                             Video description will appear here...
@@ -162,27 +161,27 @@
 
                             <div class="card">
                                 <div class="card-header">
-                                    <i class="fas fa-cog"></i>
+                                    <img src="icons/cog.svg" class="icon">
                                     Options
                                 </div>
                                 <div class="options-grid">
                                     <div class="option-card selected" data-format="m4a">
-                                        <i class="fas fa-file-audio"></i>
+                                        <img src="icons/file-audio.svg" class="icon">
                                         <span>M4A</span>
                                         <span class="option-sub">High quality</span>
                                     </div>
-                                    <div class="option-card" data-format="mp3">
-                                        <i class="fas fa-music"></i>
+                                    <div class="option-card" role="button" tabindex="0" data-format="mp3">
+                                        <img src="icons/music.svg" class="icon">
                                         <span>MP3</span>
                                         <span class="option-sub">Universal</span>
                                     </div>
                                     <div class="option-card selected" data-option="cover">
-                                        <i class="fas fa-image"></i>
+                                        <img src="icons/image.svg" class="icon">
                                         <span>Cover Art</span>
                                         <span class="option-sub">Thumbnail</span>
                                     </div>
                                     <div class="option-card selected" data-option="metadata">
-                                        <i class="fas fa-tags"></i>
+                                        <img src="icons/tags.svg" class="icon">
                                         <span>Metadata</span>
                                         <span class="option-sub">Tags</span>
                                     </div>
@@ -191,7 +190,7 @@
 
                             <div id="progress-card" class="card" style="display: none;">
                                 <div class="card-header">
-                                    <i class="fas fa-download"></i>
+                                    <img src="icons/download.svg" class="icon">
                                     Downloading...
                                     <span id="progress-percent" class="progress-percent">0%</span>
                                 </div>
@@ -206,7 +205,7 @@
 
                             <div class="action-bar">
                                 <button id="download-btn" class="btn btn-primary">
-                                    <i class="fas fa-download"></i> Download Audio
+                                    <img src="icons/download.svg" class="icon"> Download Audio
                                 </button>
                             </div>
                         </div>
@@ -221,33 +220,33 @@
                             
                             <div class="card">
                                 <div class="card-header">
-                                    <i class="fas fa-link"></i>
+                                    <img src="icons/link.svg" class="icon">
                                     Playlist URL
                                 </div>
                                 <div class="url-row">
                                     <input type="text" id="playlist-url-input" class="url-input" placeholder="Paste YouTube playlist URL here...">
                                     <button class="btn-paste" id="playlist-paste-btn" title="Paste from clipboard">
-                                        <i class="fas fa-paste"></i>
+                                        <img src="icons/paste.svg" class="icon">
                                     </button>
                                 </div>
                             </div>
 
                             <div id="playlist-preview-card" class="card" style="display: none;">
                                 <div class="card-header">
-                                    <i class="fas fa-list"></i>
+                                    <img src="icons/list.svg" class="icon">
                                     Playlist Info
                                 </div>
                                 <div class="video-preview">
                                     <div id="playlist-thumbnail" class="video-thumb">
-                                        <i class="fas fa-list"></i>
+                                        <img src="icons/list.svg" class="icon">
                                     </div>
                                     <div class="video-meta">
                                         <div id="playlist-title" class="video-title">Playlist Title</div>
                                         <div id="playlist-author" class="video-details">
-                                            <i class="fas fa-user"></i> By: Unknown
+                                            <img src="icons/user.svg" class="icon"> By: Unknown
                                         </div>
                                         <div id="playlist-count" class="video-details">
-                                            <i class="fas fa-clock"></i> 0 videos
+                                            <img src="icons/clock.svg" class="icon"> 0 videos
                                         </div>
                                         <div id="playlist-description" class="video-description">
                                             Playlist description will appear here...
@@ -258,27 +257,27 @@
 
                             <div class="card">
                                 <div class="card-header">
-                                    <i class="fas fa-cog"></i>
+                                    <img src="icons/cog.svg" class="icon">
                                     Options
                                 </div>
                                 <div class="options-grid">
                                     <div class="option-card selected" data-format="m4a">
-                                        <i class="fas fa-file-audio"></i>
+                                        <img src="icons/file-audio.svg" class="icon">
                                         <span>M4A</span>
                                         <span class="option-sub">High quality</span>
                                     </div>
-                                    <div class="option-card" data-format="mp3">
-                                        <i class="fas fa-music"></i>
+                                    <div class="option-card" role="button" tabindex="0" data-format="mp3">
+                                        <img src="icons/music.svg" class="icon">
                                         <span>MP3</span>
                                         <span class="option-sub">Universal</span>
                                     </div>
                                     <div class="option-card selected" data-option="cover">
-                                        <i class="fas fa-image"></i>
+                                        <img src="icons/image.svg" class="icon">
                                         <span>Cover Art</span>
                                         <span class="option-sub">Thumbnail</span>
                                     </div>
                                     <div class="option-card selected" data-option="metadata">
-                                        <i class="fas fa-tags"></i>
+                                        <img src="icons/tags.svg" class="icon">
                                         <span>Metadata</span>
                                         <span class="option-sub">Tags</span>
                                     </div>
@@ -287,7 +286,7 @@
 
                             <div id="playlist-progress-card" class="card" style="display: none;">
                                 <div class="card-header">
-                                    <i class="fas fa-download"></i>
+                                    <img src="icons/download.svg" class="icon">
                                     Downloading Playlist...
                                     <span id="playlist-progress-percent" class="progress-percent">0%</span>
                                 </div>
@@ -302,7 +301,7 @@
 
                             <div class="action-bar">
                                 <button id="playlist-download-btn" class="btn btn-primary">
-                                    <i class="fas fa-download"></i> Download Playlist
+                                    <img src="icons/download.svg" class="icon"> Download Playlist
                                 </button>
                             </div>
                         </div>
@@ -314,12 +313,23 @@
                             <div class="section-top">
                                 <h3>Download History</h3>
                                 <button id="clear-history-btn" class="btn btn-secondary">
-                                    <i class="fas fa-trash"></i> Clear History
+                                    <img src="icons/trash.svg" class="icon"> Clear History
                                 </button>
+                            </div>
+                            <div class="history-toolbar">
+                                <div class="history-search">
+                                    <img src="icons/search.svg" class="icon">
+                                    <input type="text" id="history-search" placeholder="Search history...">
+                                </div>
+                                <div class="filter-chips">
+                                    <button class="filter-chip active" data-format="all">All</button>
+                                    <button class="filter-chip" data-format="m4a">M4A</button>
+                                    <button class="filter-chip" data-format="mp3">MP3</button>
+                                </div>
                             </div>
                             <div id="history-list" class="history-list">
                                 <div class="empty-state">
-                                    <i class="fas fa-clock-rotate-left"></i>
+                                    <img src="icons/clock-rotate-left.svg" class="icon">
                                     <p>No downloads yet</p>
                                 </div>
                             </div>
@@ -334,7 +344,7 @@
                             </div>
                             <div class="card">
                                 <div class="card-header">
-                                    <i class="fas fa-circle-half-stroke"></i>
+                                    <img src="icons/circle-half-stroke.svg" class="icon">
                                     Appearance
                                 </div>
                                 <div class="theme-picker" id="theme-picker">
@@ -406,13 +416,13 @@
                                         C:\Users\YourName\Music\YouTube Downloads
                                     </div>
                                     <button id="change-folder-btn" class="btn btn-primary">
-                                        <i class="fas fa-folder-open"></i> Change Folder
+                                        <img src="icons/folder-open.svg" class="icon"> Change Folder
                                     </button>
                                 </div>
                             </div>
                             <div class="card">
                                 <div class="card-header">
-                                    <i class="fas fa-info-circle"></i>
+                                    <img src="icons/info-circle.svg" class="icon">
                                     Information
                                 </div>
                                 <p style="font-size: 13px; color: var(--text-secondary); line-height: 1.6;">
@@ -428,7 +438,7 @@
                         <div class="section-inner">
                             <div class="card about-card">
                                 <div class="about-icon">
-                                    <i class="fab fa-youtube"></i>
+                                    <img src="icons/youtube.svg" class="icon">
                                 </div>
                                 <h2>YouTube Audio Downloader</h2>
                                 <div class="app-version">Version 2.1.0</div>
@@ -438,11 +448,11 @@
                                     with metadata and cover art.
                                 </div>
                                 <div class="features">
-                                    <div><i class="fas fa-check"></i> Multiple format support</div>
-                                    <div><i class="fas fa-check"></i> Cover art download</div>
-                                    <div><i class="fas fa-check"></i> Metadata embedding</div>
-                                    <div><i class="fas fa-check"></i> Download history</div>
-                                    <div><i class="fas fa-check"></i> Playlist support</div>
+                                    <div><img src="icons/check.svg" class="icon"> Multiple format support</div>
+                                    <div><img src="icons/check.svg" class="icon"> Cover art download</div>
+                                    <div><img src="icons/check.svg" class="icon"> Metadata embedding</div>
+                                    <div><img src="icons/check.svg" class="icon"> Download history</div>
+                                    <div><img src="icons/check.svg" class="icon"> Playlist support</div>
                                 </div>
                             </div>
                         </div>

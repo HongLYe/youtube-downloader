@@ -835,6 +835,53 @@ html, body {
 
 .history-btn:hover { background: var(--accent); color: white; }
 
+/* ---------- History search & filter toolbar ---------------------------------*/
+.history-toolbar {
+    display: flex;
+    gap: 12px;
+    margin-bottom: 12px;
+    align-items: center;
+    flex-wrap: wrap;
+}
+.history-search {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--bg-primary);
+    padding: 4px 10px;
+    min-width: 200px;
+}
+.history-search img { opacity: 0.6; }
+.history-search input {
+    flex: 1;
+    border: none;
+    outline: none;
+    background: transparent;
+    color: var(--text-primary);
+    font: inherit;
+    font-size: 13px;
+    min-width: 0;
+}
+.filter-chips { display: flex; gap: 6px; }
+.filter-chip {
+    padding: 4px 10px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-pill);
+    background: var(--bg-secondary);
+    color: var(--text-secondary);
+    font-size: 12px;
+    cursor: pointer;
+    transition: all var(--transition-fast);
+}
+.filter-chip:hover { border-color: var(--text-tertiary); }
+.filter-chip.active {
+    border-color: var(--accent);
+    background: var(--accent-light);
+    color: var(--accent);
+}
+
 /* ---------- Appearance / Theme Picker --------------------------------------*/
 .theme-picker {
     display: flex;
@@ -1012,15 +1059,62 @@ html, body {
 
 .features i { color: var(--success); margin-right: 6px; }
 
-/* ---------- Empty State ------------------------------------------------------*/
-.empty-state {
+/* ---------- Consistent empty / loading / error states ----------------------- */
+.state-box {
     text-align: center;
-    padding: 40px 20px;
+    padding: 48px 20px;
     color: var(--text-tertiary);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+}
+.state-box img { width: 48px; height: 48px; opacity: 0.6; }
+.state-box p { font-size: 14px; margin: 0; }
+.state-box .action {
+    margin-top: 10px;
+    font-size: 13px;
+    color: var(--accent);
+    cursor: pointer;
+    text-decoration: underline;
+}
+.state-box .action:hover { color: var(--accent-hover); }
+
+.empty-state,
+.loading-state,
+.error-state {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    padding: 48px 20px;
+    color: var(--text-tertiary);
+    text-align: center;
 }
 
-.empty-state i { font-size: 38px; margin-bottom: 12px; }
-.empty-state p { font-size: 14px; }
+.empty-state img,
+.loading-state img,
+.error-state img { width: 48px; height: 48px; opacity: 0.6; }
+.empty-state p,
+.loading-state p,
+.error-state p { font-size: 14px; margin: 0; }
+
+.loading-state img { animation: spin 1.2s linear infinite; }
+.error-state img { opacity: 0.8; }
+
+.state-action {
+    margin-top: 10px;
+    font-size: 13px;
+    color: var(--accent);
+    cursor: pointer;
+    text-decoration: underline;
+}
+.state-action:hover { color: var(--accent-hover); }
+
+/* ---------- Empty State (legacy alias, keeps old <i> usage working) ---------*/
+.empty-state {
+    padding: 40px 20px;
+}
 
 /* ---------- Status Bar (thin glass strip) ------------------------------------*/
 .statusbar {
@@ -1068,8 +1162,38 @@ html, body {
     to   { opacity: 1; transform: translateY(0) scale(1); }
 }
 
+/* ---------- Focus rings (keyboard accessibility, Milestone 2 #19) ----------- */
+:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 4px var(--accent-light);
+    border-radius: var(--radius);
+}
+button:focus-visible, input:focus-visible, [role="button"]:focus-visible,
+[role="link"]:focus-visible, [tabindex]:focus-visible {
+    box-shadow: 0 0 0 4px var(--accent-light);
+    border-radius: var(--radius);
+    background: var(--bg-active);
+}
+
 /* ---------- Scrollbar (webkit) ------------------------------------------------*/
 ::-webkit-scrollbar { width: 8px; }
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb { background: var(--text-tertiary); border-radius: 4px; }
 ::-webkit-scrollbar-thumb:hover { background: var(--text-secondary); }
+
+/* ---------- Local SVG icons (offline, replaces FontAwesome CDN) -------------- */
+.icon {
+    width: 1em;
+    height: 1em;
+    display: inline-block;
+    vertical-align: middle;
+    fill: currentColor;
+    color: inherit;
+}
+.icon.spin {
+    animation: spin 1.2s linear infinite;
+}
+@keyframes spin {
+    from { transform: rotate(0deg); }
+    to   { transform: rotate(360deg); }
+}
