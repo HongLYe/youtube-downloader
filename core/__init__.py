@@ -1,6 +1,34 @@
 """Core download and validation logic."""
-from .validators import is_valid_youtube_url, is_playlist_url, clean_url, extract_playlist_id, normalize_playlist_url
+from .validators import (
+    is_valid_youtube_url,
+    is_playlist_url,
+    clean_url,
+    extract_playlist_id,
+    normalize_playlist_url,
+)
 from .downloader import YouTubeAudioDownloader
+from .errors import (
+    YTDLError,
+    ValidationError,
+    InvalidURLError,
+    InvalidFormatError,
+    AuthenticationError,
+    CookieError,
+    NotFoundError,
+    VideoNotFoundError,
+    PlaylistNotFoundError,
+    ConflictError,
+    DownloadInProgressError,
+    RateLimitError,
+    InternalError,
+    FFmpegError,
+    FileSystemError,
+    UnavailableError,
+    NetworkError,
+    YouTubeUnavailableError,
+    CircuitOpenError,
+    classify_ytdlp_error,
+)
 
 __all__ = [
     "is_valid_youtube_url",
@@ -9,4 +37,24 @@ __all__ = [
     "extract_playlist_id",
     "normalize_playlist_url",
     "YouTubeAudioDownloader",
+    "YTDLError",
+    "ValidationError",
+    "InvalidURLError",
+    "InvalidFormatError",
+    "AuthenticationError",
+    "CookieError",
+    "NotFoundError",
+    "VideoNotFoundError",
+    "PlaylistNotFoundError",
+    "ConflictError",
+    "DownloadInProgressError",
+    "RateLimitError",
+    "InternalError",
+    "FFmpegError",
+    "FileSystemError",
+    "UnavailableError",
+    "NetworkError",
+    "YouTubeUnavailableError",
+    "CircuitOpenError",
+    "classify_ytdlp_error",
 ]

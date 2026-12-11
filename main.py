@@ -1,6 +1,7 @@
 # ===========================================================================
 # YouTube Audio Downloader — Entry Point
 # ===========================================================================
+import logging
 import shutil
 import sys
 
@@ -10,15 +11,31 @@ from core import YouTubeAudioDownloader
 from api.bridge import Api
 
 
+# Configure root logger
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s | %(levelname)-8s | %(name)s | %(message)s",
+    datefmt="%Y-%m-%d %H:%M:%S",
+)
+
+# Reduce noise from third-party loggers
+logging.getLogger("yt_dlp").setLevel(logging.WARNING)
+logging.getLogger("webview").setLevel(logging.WARNING)
+logging.getLogger("urllib3").setLevel(logging.WARNING)
+
+logger = logging.getLogger(__name__)
+
+
 def check_ffmpeg():
     """Verify FFmpeg is available on PATH before starting the app."""
     if shutil.which("ffmpeg") is None:
-        print("ERROR: FFmpeg is not installed or not available in PATH.", file=sys.stderr)
-        print("Install FFmpeg and try again:", file=sys.stderr)
-        print("  Windows: winget install ffmpeg  (or add ffmpeg to PATH)", file=sys.stderr)
-        print("  macOS:   brew install ffmpeg", file=sys.stderr)
-        print("  Linux:   sudo apt install ffmpeg", file=sys.stderr)
+        logger.error("FFmpeg is not installed or not available in PATH")
+        logger.error("Install FFmpeg and try again:")
+        logger.error("  Windows: winget install ffmpeg  (or add ffmpeg to PATH)")
+        logger.error("  macOS:   brew install ffmpeg")
+        logger.error("  Linux:   sudo apt install ffmpeg")
         sys.exit(1)
+    logger.info("FFmpeg found at %s", shutil.which("ffmpeg"))
 
 
 def main():
@@ -59,6 +76,7 @@ def main():
         api.toggle_fullscreen,
     )
 
+    logger.info("Starting YouTube Audio Downloader")
     webview.start(debug=False, http_server=False, private_mode=True)
 
 

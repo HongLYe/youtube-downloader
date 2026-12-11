@@ -1,14 +1,19 @@
 """API bridge for PyWebView - handles threading and JS communication."""
 import json
+import logging
 import os
-import sys
 import threading
+import uuid
 
 import webview
 
 from core import YouTubeAudioDownloader
 from core.validators import clean_url
 from utils.platform import open_file as _open_platform
+
+# Configure module logger
+logger = logging.getLogger(__name__)
+
 
 class Api:
     """Bridge between the core downloader and the UI layer."""
@@ -25,10 +30,12 @@ class Api:
     def download_audio(self, url, format, options):
         url = clean_url(url)
         options = options or {}
+        request_id = str(uuid.uuid4())[:8]
 
         def download_thread():
             try:
-                print(f"[download] Starting: {url}")
+                logger.info("Download requested", extra={"url": url, "format": format, "request_id": request_id})
+
                 self._js(
                     "if (typeof updateProgress === 'function') { "
                     "updateProgress(0, 'Starting download...', "
@@ -38,7 +45,7 @@ class Api:
 
                 result = self.downloader.download_audio(url, format, options)
 
-                if result["success"]:
+                if result.get("success"):
                     message = result.get("message", "Download completed successfully!")
                     self._js(
                         "if (typeof onDownloadComplete === 'function') { "
@@ -46,22 +53,26 @@ class Api:
                         "} "
                     )
                 else:
+                    # result is already an error dict from the new error system
+                    error_message = result.get("error", "Unknown error")
+                    error_code = result.get("code", "UNKNOWN_ERROR")
+                    retry_after = result.get("retry_after_seconds")
                     self._js(
                         "if (typeof onDownloadFailed === 'function') { "
-                        f"onDownloadFailed({json.dumps('Download failed: ' + result['error'])}); "
+                        f"onDownloadFailed({json.dumps(error_message)}, {json.dumps(error_code)}, {json.dumps(retry_after)}); "
                         "} "
                     )
 
             except Exception as e:
-                print(f"[download] Error: {e}")
+                logger.exception("Download thread error", extra={"url": url, "request_id": request_id})
                 self._js(
                     "if (typeof onDownloadFailed === 'function') { "
-                    f"onDownloadFailed({json.dumps('Download error: ' + str(e))}); "
+                    f"onDownloadFailed({json.dumps('Download error: ' + str(e))}, 'INTERNAL_ERROR', null); "
                     "} "
                 )
 
         threading.Thread(target=download_thread, daemon=True).start()
-        return {"success": True, "message": "Download started..."}
+        return {"success": True, "message": "Download started...", "request_id": request_id}
 
     def start_progress_processing(self):
         def tick():
@@ -76,7 +87,7 @@ class Api:
                             status = json.dumps(progress_info["status"])
                             details = json.dumps(progress_info["details"])
                             error = json.dumps(progress_info["error"]) if progress_info["error"] else "null"
-                            
+
                             self.window.evaluate_js(
                                 f"""
                                 if (typeof updateProgress === 'function') {{
@@ -85,25 +96,21 @@ class Api:
                                 """
                             )
                         except Exception as e:
-                            print(f"Error evaluating JS: {e}")
+                            logger.warning("Error evaluating JS for progress", extra={"error": str(e)})
                 except Exception as e:
-                    print(f"Error in progress processing: {e}")
+                    logger.warning("Error in progress processing", extra={"error": str(e)})
                 time.sleep(0.1)
 
         if not self.progress_thread or not self.progress_thread.is_alive():
             self.progress_thread = threading.Thread(target=tick, daemon=True)
             self.progress_thread.start()
 
-    def _escape_js_string(self, s):
-        import json
-        return json.dumps(str(s))[1:-1]
-
     def _js(self, code):
         if self.window:
             try:
                 self.window.evaluate_js(code)
             except Exception as e:
-                print(f"[ui] JS error: {e}")
+                logger.warning("JS evaluation error", extra={"error": str(e)})
 
     def get_video_info(self, url):
         result = self.downloader.get_video_info(clean_url(url))
@@ -129,6 +136,7 @@ class Api:
             result = _open_platform(self.downloader.song_dir)
             return result
         except Exception as e:
+            logger.exception("Error opening download folder")
             return {"success": False, "error": str(e)}
 
     def change_download_folder(self):
@@ -144,6 +152,7 @@ class Api:
                 return {"success": True, "folder": folder_path}
             return {"success": False, "error": "No folder selected"}
         except Exception as e:
+            logger.exception("Error changing download folder")
             return {"success": False, "error": str(e)}
 
     def _validate_path(self, file_path):
@@ -151,7 +160,7 @@ class Api:
         download_folder = os.path.realpath(self.downloader.song_dir)
         requested = os.path.realpath(file_path)
         if not requested.startswith(download_folder + os.sep) and requested != download_folder:
-            return False, f"Access denied: path outside download folder"
+            return False, "Access denied: path outside download folder"
         return True, requested
 
     def play_audio(self, file_path):
@@ -161,6 +170,7 @@ class Api:
                 return {"success": False, "error": result}
             return _open_platform(result)
         except Exception as e:
+            logger.exception("Error playing audio")
             return {"success": False, "error": str(e)}
 
     def show_in_folder(self, file_path):
@@ -171,6 +181,7 @@ class Api:
             result = _open_platform(result, reveal=True)
             return result
         except Exception as e:
+            logger.exception("Error showing in folder")
             return {"success": False, "error": str(e)}
 
     def close_app(self):
