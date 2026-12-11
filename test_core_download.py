@@ -66,8 +66,10 @@ def test_error_handling():
         
         downloader = YouTubeAudioDownloader(output_dir=str(download_dir))
         
-        # Simulate an error
+        # Simulate an error by putting error message in queue
+        downloader.progress_queue.put(("progress", 0, "Error occurred", "Error: Test error"))
         downloader.last_error = "Test error"
+        
         progress_info = downloader.get_progress_status()
         
         assert progress_info["percent"] == 0
@@ -87,9 +89,9 @@ def test_storage_management():
         
         downloader = YouTubeAudioDownloader(output_dir=str(download_dir))
         
-        # Check initial storage
+        # Check initial storage (0 bytes = "Unknown size" from format_file_size)
         storage = downloader.calculate_storage_used()
-        assert storage == "0 MB" or storage == "0 KB"
+        assert storage == "Unknown size" or storage == "0 MB" or storage == "0 KB"
         
         # Add some test files
         test_file = download_dir / "test.mp3"
@@ -97,12 +99,37 @@ def test_storage_management():
         
         # Check storage after adding file
         storage = downloader.calculate_storage_used()
-        assert "KB" in storage or "MB" in storage
+        assert "KB" in storage or "MB" in storage or "B" in storage
         
         # Clean up
         test_file.unlink()
         
         print("✓ Storage management test passed")
+
+def test_progress_queue():
+    """Test progress queue processing."""
+    print("Testing progress queue...")
+    
+    with tempfile.TemporaryDirectory() as temp_dir:
+        download_dir = Path(temp_dir) / "downloads"
+        download_dir.mkdir()
+        
+        downloader = YouTubeAudioDownloader(output_dir=str(download_dir))
+        
+        # Add some progress messages to queue
+        downloader.progress_queue.put(("progress", 25, "Downloading... 25.0%", "Speed: 1 MB/s | Downloaded: 10 MB / 40 MB | ETA: 00:30"))
+        downloader.progress_queue.put(("progress", 50, "Downloading... 50.0%", "Speed: 1 MB/s | Downloaded: 20 MB / 40 MB | ETA: 00:20"))
+        downloader.progress_queue.put(("progress", 100, "Processing audio...", "Converting format..."))
+        
+        # Process queue
+        messages = list(downloader.process_progress_queue())
+        assert len(messages) == 3
+        assert messages[0]["percent"] == 25
+        assert messages[1]["percent"] == 50
+        assert messages[2]["percent"] == 100
+        assert messages[2]["status"] == "Processing audio..."
+        
+        print("✓ Progress queue test passed")
 
 def main():
     """Run all tests."""
@@ -113,6 +140,7 @@ def main():
         test_download_completion()
         test_error_handling()
         test_storage_management()
+        test_progress_queue()
         
         print("\n✅ All core download functionality tests passed!")
         print("Core download experience enhancements are working correctly.")

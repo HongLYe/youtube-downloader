@@ -9,6 +9,7 @@ import yt_dlp
 from utils import setup_authentication, format_file_size, format_duration, format_speed
 from .validators import is_valid_youtube_url, is_playlist_url, clean_url, extract_playlist_id, normalize_playlist_url
 
+
 class YouTubeAudioDownloader:
     """Handles YouTube audio downloads without any UI dependencies."""
 
@@ -512,9 +513,10 @@ class YouTubeAudioDownloader:
                     }
         except Exception:
             pass
+        # Return idle state with last_error if present
         return {
             "percent": 0,
             "status": "Idle",
             "details": "Ready to download",
-            "error": None
+            "error": self.last_error
         }
