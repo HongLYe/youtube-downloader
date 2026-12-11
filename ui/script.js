@@ -5,12 +5,52 @@ let currentFormat = 'm4a';
 let downloadOptions = { cover: true, metadata: true };
 let darkMode = false;
 
+/* History search/filter state (Milestone 2 #16) */
+let allHistory = [];
+let historyQuery = '';
+let historyFormat = 'all';
+let historyDebounceTimer = null;
+
 // Escape HTML to prevent XSS from user-controlled data (titles, authors, etc.)
 function escapeHtml(str) {
     if (str == null) return '';
     const div = document.createElement('div');
     div.textContent = String(str);
     return div.innerHTML;
+}
+
+// Return an `` for a local SVG icon (offline, no CDN). Class names mirror
+// the old FontAwesome names (e.g. 'download', 'search', 'circle-notch spin').
+function icon(name) {
+    return `<img src="icons/${name}.svg" class="icon" alt="">`;
+}
+
+// ============================================================================
+// Consistent empty / loading / error states (Milestone 2 #18)
+// ============================================================================
+
+function showEmptyState(container, message) {
+    if (!container) return;
+    container.innerHTML = `
+        <div class="empty-state">${icon('clock-rotate-left')}<p>${escapeHtml(message)}</p></div>
+    `;
+}
+
+function showLoadingState(container) {
+    if (!container) return;
+    container.innerHTML = `
+        <div class="loading-state">${icon('circle-notch spin')}<p>Loading...</p></div>
+    `;
+}
+
+function showErrorState(container, message, onRetry) {
+    if (!container) return;
+    const retry = onRetry ? `<div class="state-action" onclick="${onRetry}">Try again</div>` : '';
+    container.innerHTML = `
+        <div class="error-state">${icon('exclamation-circle')}
+            <p>${escapeHtml(message)}</p>${retry}
+        </div>
+    `;
 }
 
 // Sanitize a URL for safe use in CSS url() — only allow http/https/data schemes
@@ -224,6 +264,22 @@ function initializeEventListeners() {
             }
         }
     });
+
+    // History search input (debounced)
+    document.addEventListener('input', e => {
+        if (e.target.matches('#history-search')) {
+            filterHistory(e.target.value);
+        }
+    });
+
+    // History filter chips
+    document.addEventListener('click', e => {
+        const chip = e.target.closest('.filter-chip');
+        if (!chip) return;
+        historyFormat = chip.getAttribute('data-format') || 'all';
+        updateFilterChips();
+        renderHistory();
+    });
 }
 
 // ===========================================================================
@@ -270,9 +326,9 @@ function displayPlaylistInfo(p) {
     
     if (!preview) return;
     if (p.thumbnail) { thumb.style.backgroundImage = `url('${safeThumbnailUrl(p.thumbnail)}')`; thumb.innerHTML = ''; } 
-    else { thumb.style.backgroundImage = ''; thumb.innerHTML = '<i class="fas fa-list"></i>'; }
+    else { thumb.style.backgroundImage = ''; thumb.innerHTML = icon('list'); }
     if (title) title.textContent = p.title || 'Unknown Playlist';
-    if (author) { author.innerHTML = '<i class="fas fa-user"></i>'; author.insertAdjacentText('beforeend', ' By: ' + escapeHtml(p.author || 'Unknown')); }
+    if (author) { author.innerHTML = icon('user'); author.insertAdjacentText('beforeend', ' By: ' + escapeHtml(p.author || 'Unknown')); }
     if (count) count.textContent = `${escapeHtml(p.video_count || 0)} videos`;
     preview.style.display = 'block';
 }
@@ -288,7 +344,7 @@ function startPlaylistDownload(url, format, options) {
     if (!btn || !card) return;
     
     card.style.display = 'block';
-    btn.innerHTML = '<i class="fas fa-circle-notch fa-spin"></i> Downloading...';
+    btn.innerHTML = icon('circle-notch spin') + ' Downloading...';
     btn.classList.add('downloading');
     btn.disabled = true;
     updatePlaylistProgress(0, 'Starting...', 'Preparing to download playlist...');
@@ -314,7 +370,7 @@ function updatePlaylistProgress(percent, status, details) {
 function resetPlaylistDownloadButton() {
     const btn = document.getElementById('playlist-download-btn');
     if (!btn) return;
-    btn.innerHTML = '<i class="fas fa-download"></i> Download Playlist';
+    btn.innerHTML = icon('download') + ' Download Playlist';
     btn.classList.remove('downloading');
     btn.disabled = false;
 }
@@ -361,10 +417,10 @@ function displayVideoInfo(v) {
     if (!preview) return;
 
     if (v.thumbnail) { thumb.style.backgroundImage = `url('${safeThumbnailUrl(v.thumbnail)}')`; thumb.innerHTML = ''; } 
-    else { thumb.style.backgroundImage = ''; thumb.innerHTML = '<i class="fab fa-youtube"></i>'; }
+    else { thumb.style.backgroundImage = ''; thumb.innerHTML = icon('youtube'); }
 
     if (title) title.textContent = v.title || 'Unknown Title';
-    if (author) { author.innerHTML = `<i class="fas fa-${v.is_playlist ? 'list' : 'user'}"></i>`; author.insertAdjacentText('beforeend', ' ' + escapeHtml(label) + ': ' + escapeHtml(v.author || 'Unknown')); }
+    if (author) { author.innerHTML = icon(v.is_playlist ? 'list' : 'user'); author.insertAdjacentText('beforeend', ' ' + escapeHtml(label) + ': ' + escapeHtml(v.author || 'Unknown')); }
     if (duration) duration.textContent = escapeHtml(v.duration || 'Unknown');
     if (date) date.textContent = escapeHtml(v.upload_date || 'Unknown');
     if (description) description.textContent = v.description || 'No description available';
@@ -388,7 +444,7 @@ function startDownload(url, format, options) {
     if (!cleanUrl) return toast('Please enter a YouTube URL', 'error');
 
     card.style.display = 'block';
-    btn.innerHTML = '<i class="fas fa-circle-notch fa-spin"></i> Downloading&#x2026;';
+    btn.innerHTML = icon('circle-notch spin') + ' Downloading&#x2026;';
     btn.classList.add('downloading');
     btn.disabled = true;
 
@@ -437,7 +493,7 @@ function onDownloadFailed(message) {
 function resetDownloadButton() {
     const btn = document.getElementById('download-btn');
     if (!btn) return;
-    btn.innerHTML = '<i class="fas fa-download"></i> Download Audio';
+    btn.innerHTML = icon('download') + ' Download Audio';
     btn.classList.remove('downloading');
     btn.disabled = false;
 }
@@ -465,15 +521,44 @@ function updateStorageFooter() {
 function loadDownloadHistory() {
     if (!window.pywebview) return;
     window.pywebview.api.get_download_history().then(history => {
-        displayDownloadHistory(history);
+        allHistory = history || [];
+        historyQuery = '';
+        historyFormat = 'all';
+        updateFilterChips();
+        const searchInput = document.getElementById('history-search');
+        if (searchInput) searchInput.value = '';
+        renderHistory();
     }).catch(() => {});
+}
+
+function renderHistory() {
+    const filtered = allHistory.filter(item => {
+        const matchQuery = historyQuery === '' ||
+            String(item.title || '').toLowerCase().includes(historyQuery) ||
+            String(item.author || '').toLowerCase().includes(historyQuery);
+        const matchFormat = historyFormat === 'all' || String(item.format || '').toLowerCase() === historyFormat;
+        return matchQuery && matchFormat;
+    });
+    displayDownloadHistory(filtered);
+}
+
+function updateFilterChips() {
+    document.querySelectorAll('.filter-chip').forEach(chip => {
+        chip.classList.toggle('active', chip.getAttribute('data-format') === historyFormat);
+    });
+}
+
+function filterHistory(query) {
+    historyQuery = String(query || '').toLowerCase();
+    if (historyDebounceTimer) clearTimeout(historyDebounceTimer);
+    historyDebounceTimer = setTimeout(renderHistory, 150);
 }
 
 function displayDownloadHistory(history) {
     const list = document.getElementById('history-list');
     if (!list) return;
     if (!history || history.length === 0) {
-        list.innerHTML = `<div class="empty-state"><i class="fas fa-clock-rotate-left"></i><p>No downloads yet</p></div>`;
+        showEmptyState(list, 'No downloads yet');
         return;
     }
     list.innerHTML = history.map(item => {
@@ -484,10 +569,11 @@ function displayDownloadHistory(history) {
         const safeSize = escapeHtml(item.size || 'Unknown');
         const safeTimestamp = escapeHtml(item.timestamp || 'Unknown');
         const safeFilePath = (item.file_path || '').replace(/'/g, "\\'");
+        const safeUrl = (item.url || '').replace(/'/g, "\\'");
         return `
             <div class="history-item">
                 <div class="history-thumb" style="${safeThumb ? `background-image:url('${safeThumb}')` : ''}">
-                    ${!safeThumb ? '<i class="fas fa-music"></i>' : ''}
+                    ${!safeThumb ? icon('music') : ''}
                 </div>
                 <div class="history-info">
                     <div class="history-title">${safeTitle}</div>
@@ -496,11 +582,14 @@ function displayDownloadHistory(history) {
                     </div>
                 </div>
                 <div class="history-actions">
+                    <button class="history-btn" onclick="redownload(this, '${safeUrl}', '${safeFormat}')" title="Re-download">
+                        ${icon('download')}
+                    </button>
                     <button class="history-btn" onclick="playAudio('${safeFilePath}')" title="Play">
-                        <i class="fas fa-play"></i>
+                        ${icon('play')}
                     </button>
                     <button class="history-btn" onclick="showInFolder('${safeFilePath}')" title="Show in folder">
-                        <i class="fas fa-folder-open"></i>
+                        ${icon('folder-open')}
                     </button>
                 </div>
             </div>
@@ -555,6 +644,23 @@ function showInFolder(filePath) {
     if (window.pywebview) window.pywebview.api.show_in_folder(filePath);
 }
 
+function redownload(btn, url, format) {
+    if (!window.pywebview) return;
+    const original = btn.innerHTML;
+    btn.innerHTML = icon('circle-notch spin');
+    btn.disabled = true;
+    window.pywebview.api.download_audio(url.trim(), format, downloadOptions).then(r => {
+        btn.innerHTML = original;
+        btn.disabled = false;
+        if (!r.success) { toast('Re-download failed: ' + r.error, 'error'); }
+        else { toast('Re-download started', 'success'); }
+    }).catch(() => {
+        btn.innerHTML = original;
+        btn.disabled = false;
+        toast('Re-download error', 'error');
+    });
+}
+
 // ===========================================================================
 // Toasts
 // ===========================================================================
@@ -563,7 +669,7 @@ function toast(message, type = 'info') {
     document.querySelectorAll('.toast').forEach(t => t.remove());
     const el = document.createElement('div');
     el.className = `toast toast-${type}`;
-    el.innerHTML = `<i class="fas fa-${icons[type] || icons.info}"></i>`;
+    el.innerHTML = icon(icons[type] || 'info-circle');
     const span = document.createElement('span');
     span.textContent = message;
     el.appendChild(span);
@@ -598,6 +704,10 @@ document.addEventListener('keydown', e => {
     if ((e.metaKey || e.ctrlKey) && e.key === 'f') {
         e.preventDefault();
         toggleSearch();
+    }
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[role="button"]')) {
+        e.preventDefault();
+        e.target.click();
     }
 });
 
