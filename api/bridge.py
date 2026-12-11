@@ -10,7 +10,6 @@ from core import YouTubeAudioDownloader
 from core.validators import clean_url
 from utils.platform import open_file as _open_platform
 
-
 class Api:
     """Bridge between the core downloader and the UI layer."""
 
@@ -52,6 +51,7 @@ class Api:
                         f"onDownloadFailed({json.dumps('Download failed: ' + result['error'])}); "
                         "} "
                     )
+
             except Exception as e:
                 print(f"[download] Error: {e}")
                 self._js(
@@ -68,21 +68,24 @@ class Api:
             import time
             while True:
                 try:
-                    for msg in self.downloader.process_progress_queue():
-                        if self.window:
-                            try:
-                                percent = msg["percent"]
-                                status = json.dumps(msg["status"])
-                                details = json.dumps(msg["details"])
-                                self.window.evaluate_js(
-                                    f"""
-                                    if (typeof updateProgress === 'function') {{
-                                        updateProgress({percent}, {status}, {details});
-                                    }}
-                                    """
-                                )
-                            except Exception as e:
-                                print(f"Error evaluating JS: {e}")
+                    # Get current progress status
+                    progress_info = self.downloader.get_progress_status()
+                    if self.window:
+                        try:
+                            percent = progress_info["percent"]
+                            status = json.dumps(progress_info["status"])
+                            details = json.dumps(progress_info["details"])
+                            error = json.dumps(progress_info["error"]) if progress_info["error"] else "null"
+                            
+                            self.window.evaluate_js(
+                                f"""
+                                if (typeof updateProgress === 'function') {{
+                                    updateProgress({percent}, {status}, {details}, {error});
+                                }}
+                                """
+                            )
+                        except Exception as e:
+                            print(f"Error evaluating JS: {e}")
                 except Exception as e:
                     print(f"Error in progress processing: {e}")
                 time.sleep(0.1)
