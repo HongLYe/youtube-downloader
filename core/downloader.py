@@ -9,33 +9,33 @@ import yt_dlp
 from utils import setup_authentication, format_file_size, format_duration, format_speed
 from .validators import is_valid_youtube_url, is_playlist_url, clean_url, extract_playlist_id, normalize_playlist_url
 
-
 class YouTubeAudioDownloader:
     """Handles YouTube audio downloads without any UI dependencies."""
 
     def __init__(self, output_dir="downloads"):
         self.output_dir = output_dir
         self.history_file = os.path.join(os.path.dirname(__file__), "..", "download_history.json")
-
+        
         # 1. Set the default path first (needed as a fallback for load_settings)
         self.song_dir = os.path.join(output_dir, "songs")
-
+        
         # 2. Load settings to check if the user has a custom folder saved
         self.settings = self.load_settings()
-
+        
         # 3. Override with the custom folder if it exists in settings
         custom_folder = self.settings.get("download_folder")
         if custom_folder:
             self.song_dir = custom_folder
-
+        
         # 4. FINALLY, create the directory.
         # This prevents creating the default 'downloads/songs' if a custom one is set!
         os.makedirs(self.song_dir, exist_ok=True)
-
+        
         self.download_history = self.load_download_history()
         self.progress_queue = queue.Queue()
         self.video_info_cache = {}
-
+        self.last_error = None
+        
     # ===========================================================================
     # Settings & History Management
     # ===========================================================================
@@ -177,6 +177,7 @@ class YouTubeAudioDownloader:
             self.video_info_cache[url] = result
             return result
         except Exception as e:
+            self.last_error = str(e)
             return {"success": False, "error": str(e)}
 
     def get_playlist_info(self, url):
@@ -238,6 +239,7 @@ class YouTubeAudioDownloader:
             return {"success": False, "error": "Invalid YouTube URL"}
 
         options = options or {}
+        self.last_error = None
 
         # Route playlist URLs to playlist handler
         if is_playlist_url(url):
@@ -304,6 +306,7 @@ class YouTubeAudioDownloader:
 
             return {"success": True, "data": download_data}
         except Exception as e:
+            self.last_error = str(e)
             return {"success": False, "error": str(e)}
 
     # ===========================================================================
@@ -438,7 +441,6 @@ class YouTubeAudioDownloader:
             total = d.get("total_bytes", 0)
             speed = d.get("speed", 0)
             eta = d.get("eta", 0)
-
             percent = (downloaded / total * 100) if total and total > 0 else 0
 
             speed_str = format_speed(speed)
@@ -447,10 +449,15 @@ class YouTubeAudioDownloader:
             eta_str = f"{int(eta // 60):02d}:{int(eta % 60):02d}" if eta else "--:--"
 
             details = f"Speed: {speed_str} | Downloaded: {downloaded_str} / {total_str} | ETA: {eta_str}"
+
             self.progress_queue.put(("progress", percent, f"Downloading... {percent:.1f}%", details))
 
         elif d["status"] == "finished":
             self.progress_queue.put(("progress", 100, "Processing audio...", "Converting format..."))
+
+        elif d["status"] == "error":
+            self.last_error = d.get("error", "Unknown error")
+            self.progress_queue.put(("progress", 0, "Error occurred", f"Error: {self.last_error}"))
 
     def process_progress_queue(self):
         """Process items from the progress queue (called by UI layer)."""
@@ -485,3 +492,29 @@ class YouTubeAudioDownloader:
         if file_path and os.path.exists(file_path):
             return format_file_size(os.path.getsize(file_path))
         return "Unknown size"
+
+    # ===========================================================================
+    # Enhanced Progress Handling
+    # ===========================================================================
+    def get_progress_status(self):
+        """Get current progress status for UI display."""
+        try:
+            # Try to get current progress from queue
+            while not self.progress_queue.empty():
+                msg = self.progress_queue.get_nowait()
+                if msg[0] == "progress":
+                    percent, status, details = msg[1], msg[2], msg[3]
+                    return {
+                        "percent": percent,
+                        "status": status,
+                        "details": details,
+                        "error": self.last_error
+                    }
+        except Exception:
+            pass
+        return {
+            "percent": 0,
+            "status": "Idle",
+            "details": "Ready to download",
+            "error": None
+        }
