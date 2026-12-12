@@ -15,7 +15,7 @@ Run from the project directory:
 python main.py
 ```
 
-The GTK interface is Linux-first; this version does not yet provide Windows or macOS packaging. Existing `settings.json` and `download_history.json` remain in use. The previous HTML/CSS/JavaScript files are kept in `ui/` as visual references and are not loaded by the application.
+The GTK interface is Linux-first; this version does not yet provide Windows or macOS packaging. Existing `settings.json` and `download_history.json` remain in use.
 
 ## Usage
 

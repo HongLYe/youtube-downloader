@@ -1,62 +1,33 @@
 # Developer Guide
 
-Version: 1.1.0
+YouTube Audio Downloader is a Linux desktop application built with Python, GTK 4, libadwaita, and yt-dlp.
 
-This project is a desktop application for downloading audio from YouTube. It uses Python for the backend and a web-based UI rendered through pywebview.
+## Project structure
 
-## Quick overview
+- `main.py` checks for FFmpeg and starts the application.
+- `native_ui/app.py` builds the GTK interface, handles user interaction, and runs downloads and metadata lookups in background threads.
+- `native_ui/style.css` styles GTK widgets.
+- `core/downloader.py` implements downloads, playlists, progress, settings, and history.
+- `core/validators.py` validates YouTube URLs.
+- `utils/` provides authentication, formatting, and desktop file operations.
 
-- main.py starts the app and creates the window.
-- api/bridge.py exposes Python functions to the frontend.
-- core/downloader.py performs URL validation, metadata lookup, downloads, playlist handling, and progress reporting.
-- ui/ contains the HTML, CSS, and JavaScript for the desktop interface.
-- utils/ contains helper functions such as authentication and formatting.
+The interface posts background results to the GTK main thread using GLib. Store preferences in `settings.json` and download records in `download_history.json`; avoid committing personal settings or history changes.
 
-## Main flow
+## Setup and running
 
-1. The app starts from main.py.
-2. The frontend is loaded from ui/index.html.
-3. JavaScript calls Python functions through pywebview.
-4. The backend uses yt-dlp to download audio and FFmpeg to convert it.
-5. Results are written to the chosen download folder and saved in download history.
+Install GTK 4, libadwaita, PyGObject, Python, yt-dlp, and FFmpeg using your Linux distribution's packages. On Arch Linux / Omarchy the packages are `gtk4`, `libadwaita`, `python-gobject`, `python-yt-dlp`, and `ffmpeg`.
 
-## Important files
-
-- main.py: application entry point
-- api/bridge.py: bridge between UI and backend
-- core/downloader.py: main business logic
-- core/validators.py: URL checks and playlist utilities
-- ui/script.js: UI interactions and request handling
-- settings.json: saved preferences
-- download_history.json: log of previous downloads
-
-## How to run locally
+If using a virtual environment, create it with access to the system PyGObject package:
 
 ```bash
-python -m venv .venv
-source .venv/bin/activate   # macOS/Linux
-.\.venv\Scripts\activate   # Windows
+/usr/bin/python -m venv --system-site-packages .venv
+source .venv/bin/activate
 python -m pip install -r requirements.txt
 python main.py
 ```
 
-## Where to edit
+Run the app from the project directory. FFmpeg must be available on PATH. Optional YouTube cookies can be supplied in `www.youtube.com_cookies.txt`.
 
-- Add new UI behavior in ui/script.js
-- Add or change download logic in core/downloader.py
-- Expose new capabilities to the UI in api/bridge.py
-- Update saved preferences in core/downloader.py and settings.json
+## Making changes
 
-## Notes for contributors
-
-- FFmpeg must be installed for audio conversion.
-- The app expects a valid YouTube URL or playlist URL.
-- Cookie support is optional and uses www.youtube.com_cookies.txt if present.
-- Download history is stored locally in download_history.json.
-
-## Suggested first changes
-
-- Improve the UI text or layout in ui/index.html and ui/styles.css
-- Add a new download setting in the preferences flow
-- Extend the history view with extra metadata
-- Improve error handling for failed downloads
+Keep GTK widget updates on the main thread and run network and conversion work in background threads. Put download behavior in `core/`, interface behavior in `native_ui/`, and shared helpers in `utils/`. Test the GTK interface on a desktop session and verify changes to the download engine independently where possible.
