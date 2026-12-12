@@ -117,7 +117,7 @@ class YouTubeAudioDownloader:
     def calculate_storage_used(self):
         try:
             total = 0
-            for root, _, files in os.walk(self.output_dir):
+            for root, _, files in os.walk(self.song_dir):
                 for f in files:
                     total += os.path.getsize(os.path.join(root, f))
             return format_file_size(total)
@@ -268,9 +268,11 @@ class YouTubeAudioDownloader:
                         "preferredcodec": format,
                         "preferredquality": "256" if options.get("high_quality", False) else "192",
                     },
-                    {"key": "FFmpegMetadata"},
                 ]
             }
+
+            if options.get("metadata", True):
+                ydl_opts["postprocessors"].append({"key": "FFmpegMetadata"})
 
             # Exact key names for thumbnail embedding
             if options.get("cover", True):
@@ -326,7 +328,7 @@ class YouTubeAudioDownloader:
             video_count = playlist_info["data"]["video_count"]
 
             safe_title = re.sub(r'[<>:"/\\|?*]', '_', playlist_title)[:100]
-            playlist_folder = os.path.join(self.song_dir, safe_title)
+            playlist_folder = os.path.join(self.song_dir, safe_title) if options.get("organize_files", True) else self.song_dir
             os.makedirs(playlist_folder, exist_ok=True)
 
             print(f"Downloading playlist '{playlist_title}' with {video_count} videos...")
@@ -346,9 +348,11 @@ class YouTubeAudioDownloader:
                         "preferredcodec": format,
                         "preferredquality": "256" if options.get("high_quality", False) else "192",
                     },
-                    {"key": "FFmpegMetadata"},
                 ]
             }
+
+            if options.get("metadata", True):
+                ydl_opts["postprocessors"].append({"key": "FFmpegMetadata"})
 
             if options.get("cover", True):
                 ydl_opts["writethumbnail"] = True

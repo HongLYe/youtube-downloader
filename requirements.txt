@@ -1,6 +1,2 @@
-# Core dependencies
-pywebview>=4.4.1
+# Install GTK 4, libadwaita and PyGObject through your Linux distribution.
 yt-dlp>=2024.10.0
-
-# Optional Windows integration
-# pywinstyles>=1.3; sys_platform == 'win32'
