@@ -10,8 +10,10 @@ YouTube Audio Downloader is a Linux desktop application built with Python, GTK 4
 - `core/downloader.py` implements downloads, playlists, progress, settings, and history.
 - `core/validators.py` validates YouTube URLs.
 - `utils/` provides authentication, formatting, and desktop file operations.
+- `tests/` contains checks for the download engine.
+- `docs/` contains development documentation.
 
-The interface posts background results to the GTK main thread using GLib. Store preferences in `settings.json` and download records in `download_history.json`; avoid committing personal settings or history changes.
+The interface posts background results to the GTK main thread using GLib and runs work in a managed executor. Preferences and download records live in `$XDG_CONFIG_HOME/youtube-audio-downloader` (or `~/.config/youtube-audio-downloader`); legacy project-local JSON files are copied there on first launch. Keep those files and downloaded media out of version control.
 
 ## Setup and running
 
@@ -27,6 +29,12 @@ python main.py
 ```
 
 Run the app from the project directory. FFmpeg must be available on PATH. Optional YouTube cookies can be supplied in `www.youtube.com_cookies.txt`.
+
+Run the test suite from the project directory:
+
+```bash
+python -m unittest discover -s tests -v
+```
 
 ## Making changes
 

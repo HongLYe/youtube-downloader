@@ -1,0 +1,132 @@
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from core.downloader import YouTubeAudioDownloader
+from core.validators import is_playlist_url, is_valid_youtube_url, normalize_playlist_url
+
+
+class DownloadRoutingTests(unittest.TestCase):
+    def test_playlist_parameter_on_untrusted_host_is_rejected(self):
+        url = 'https://attacker.example/playlist?list=PL123'
+        self.assertFalse(is_valid_youtube_url(url))
+        self.assertFalse(is_playlist_url(url))
+
+    def test_youtube_video_and_playlist_urls_remain_valid(self):
+        self.assertTrue(is_valid_youtube_url('https://www.youtube.com/watch?v=VuREnzyIxns'))
+        self.assertTrue(is_valid_youtube_url('https://youtube.com/playlist?list=PL123'))
+
+    def test_download_rejects_unsupported_output_format(self):
+        result = self.downloader.download_audio('https://youtube.com/watch?v=VuREnzyIxns', format='../unexpected')
+        self.assertFalse(result['success'])
+        self.assertEqual(result['error'], 'Unsupported audio format')
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        with patch.object(YouTubeAudioDownloader, 'load_settings', return_value={'download_folder': self.temp.name}):
+            self.downloader = YouTubeAudioDownloader(self.temp.name, state_dir=self.temp.name)
+
+    def test_video_with_mix_context_is_not_routed_to_playlist(self):
+        url = 'https://www.youtube.com/watch?v=VuREnzyIxns&list=RDVuREnzyIxns'
+        with patch('core.downloader.yt_dlp.YoutubeDL') as factory, patch('core.downloader.setup_authentication'):
+            factory.return_value.__enter__.return_value.extract_info.return_value = {'title': 'Song'}
+            result = self.downloader.get_video_info(url, playlist=False)
+        self.assertTrue(result['success'])
+        self.assertTrue(factory.call_args.args[0]['noplaylist'])
+
+    def test_mix_watch_url_is_preserved_for_playlist(self):
+        url = 'https://www.youtube.com/watch?v=VuREnzyIxns&list=RDVuREnzyIxns'
+        self.assertEqual(normalize_playlist_url(url), url)
+
+    def test_mix_playlist_link_uses_seed_video(self):
+        url = 'https://youtube.com/playlist?list=RDVuREnzyIxns&playnext=1&si=9i6SPkI-yWHMP8pq'
+        self.assertEqual(normalize_playlist_url(url), 'https://www.youtube.com/watch?v=VuREnzyIxns&list=RDVuREnzyIxns')
+
+    def test_mix_without_recognizable_seed_is_not_guessed(self):
+        url = 'https://youtube.com/playlist?list=RDAMVMVuREnzyIxns'
+        self.assertEqual(normalize_playlist_url(url), 'https://www.youtube.com/playlist?list=RDAMVMVuREnzyIxns')
+
+    def test_regular_playlist_is_normalized(self):
+        self.assertEqual(normalize_playlist_url('https://www.youtube.com/watch?v=VuREnzyIxns&list=PL123'), 'https://www.youtube.com/playlist?list=PL123')
+
+    def test_mix_playlist_preview_uses_watch_url(self):
+        url = 'https://www.youtube.com/watch?v=VuREnzyIxns&list=RDVuREnzyIxns'
+        with patch('core.downloader.yt_dlp.YoutubeDL') as factory, patch('core.downloader.setup_authentication'):
+            extractor = factory.return_value.__enter__.return_value
+            extractor.extract_info.return_value = {'title': 'Mix', 'thumbnail': 'image', 'entries': [{'id': 'song'}]}
+            result = self.downloader.get_video_info(url, playlist=True)
+        self.assertTrue(result['success'])
+        extractor.extract_info.assert_called_once_with(url, download=False)
+        self.assertFalse(factory.call_args.args[0]['noplaylist'])
+
+    def test_mix_preview_without_thumbnail_uses_one_bounded_request(self):
+        url = 'https://youtube.com/playlist?list=RDVuREnzyIxns'
+        with patch('core.downloader.yt_dlp.YoutubeDL') as factory, patch('core.downloader.setup_authentication'):
+            extractor = factory.return_value.__enter__.return_value
+            extractor.extract_info.return_value = {'title': 'Mix', 'entries': [{'id': 'song'}]}
+            result = self.downloader.get_playlist_info(url)
+        self.assertTrue(result['success'])
+        self.assertEqual(extractor.extract_info.call_count, 1)
+        self.assertEqual(factory.call_args.args[0]['playlistend'], 50)
+
+    def test_regular_playlist_preview_has_no_mix_limit(self):
+        with patch('core.downloader.yt_dlp.YoutubeDL') as factory, patch('core.downloader.setup_authentication'):
+            factory.return_value.__enter__.return_value.extract_info.return_value = {'title': 'List', 'entries': []}
+            self.downloader.get_playlist_info('https://youtube.com/playlist?list=PL123')
+        self.assertNotIn('playlistend', factory.call_args.args[0])
+
+    def test_mix_download_uses_same_limit_as_preview(self):
+        url = 'https://youtube.com/playlist?list=RDVuREnzyIxns'
+        info = {'success': True, 'data': {'title': 'Mix', 'video_count': 1, 'thumbnail': ''}}
+        with patch.object(self.downloader, 'get_playlist_info', return_value=info), patch('core.downloader.yt_dlp.YoutubeDL') as factory, patch('core.downloader.setup_authentication'):
+            factory.return_value.__enter__.return_value.extract_info.return_value = {'entries': []}
+            self.downloader.download_playlist(url)
+        self.assertEqual(factory.call_args.args[0]['playlistend'], 50)
+
+    def test_playlist_history_counts_only_files_that_exist(self):
+        info = {'success': True, 'data': {'title': 'Playlist', 'video_count': 2, 'thumbnail': ''}}
+        folder = Path(self.downloader.song_dir) / 'Playlist'
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / 'first_one.m4a').write_bytes(b'audio')
+        entries = [
+            {'title': 'first', 'id': 'one', 'webpage_url': 'https://youtube.com/watch?v=one'},
+            {'title': 'second', 'id': 'two', 'webpage_url': 'https://youtube.com/watch?v=two'},
+        ]
+        with patch.object(self.downloader, 'get_playlist_info', return_value=info), patch('core.downloader.yt_dlp.YoutubeDL') as factory, patch('core.downloader.setup_authentication'):
+            factory.return_value.__enter__.return_value.extract_info.return_value = {'entries': entries}
+            result = self.downloader.download_playlist('https://youtube.com/playlist?list=PL123')
+
+        self.assertTrue(result['success'])
+        self.assertEqual(result['data']['video_count'], 1)
+        self.assertEqual(len(self.downloader.get_download_history()), 1)
+        self.assertEqual(self.downloader.get_download_history()[0]['title'], 'first')
+
+    def test_dot_playlist_title_stays_inside_download_folder(self):
+        info = {'success': True, 'data': {'title': '..', 'video_count': 0, 'thumbnail': ''}}
+        with patch.object(self.downloader, 'get_playlist_info', return_value=info), patch('core.downloader.yt_dlp.YoutubeDL') as factory, patch('core.downloader.setup_authentication'):
+            factory.return_value.__enter__.return_value.extract_info.return_value = {'entries': []}
+            self.downloader.download_playlist('https://youtube.com/playlist?list=PL123')
+
+        self.assertTrue((Path(self.downloader.song_dir) / 'playlist').is_dir())
+
+    def test_download_video_with_playlist_context(self):
+        url = 'https://www.youtube.com/watch?v=VuREnzyIxns&list=RDVuREnzyIxns'
+        with patch.object(self.downloader, 'get_video_info', return_value={'success': False, 'error': 'stop'}) as info, patch.object(self.downloader, 'download_playlist') as playlist:
+            self.downloader.download_audio(url, playlist=False)
+        playlist.assert_not_called()
+        info.assert_called_once()
+
+    def test_ctrl_c_exits_without_traceback(self):
+        import main
+        import sys
+        from types import ModuleType
+        app_module = ModuleType('native_ui.app')
+        app_module.DownloaderApp = lambda: type('App', (), {'run': lambda self, args: (_ for _ in ()).throw(KeyboardInterrupt())})()
+        with patch('shutil.which', return_value='/usr/bin/ffmpeg'), patch.dict(sys.modules, {'native_ui.app': app_module}):
+            self.assertEqual(main.main(), 130)
+
+
+if __name__ == '__main__':
+    unittest.main()

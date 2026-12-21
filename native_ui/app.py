@@ -1,6 +1,6 @@
 """GTK 4 interface; network and conversion work never runs on the UI thread."""
 import os
-import threading
+from concurrent.futures import ThreadPoolExecutor
 
 import gi
 gi.require_version("Gtk", "4.0")
@@ -37,6 +37,8 @@ def button(text, handler, css=None):
 class DownloaderApp(Adw.Application):
     def __init__(self):
         super().__init__(application_id="com.github.HongLYe.YoutubeDownloader")
+        self.workers = ThreadPoolExecutor(max_workers=2, thread_name_prefix="youtube-downloader")
+        self.closing = False
         self.downloader = None
         self.busy = False
         self.pages = {}
@@ -50,6 +52,11 @@ class DownloaderApp(Adw.Application):
         self.metadata = True
         self.history_filter = "All"
         self.preview_generation = 0
+
+    def do_shutdown(self):
+        self.closing = True
+        self.workers.shutdown(wait=False, cancel_futures=True)
+        Adw.Application.do_shutdown(self)
 
     def do_activate(self):
         if self.props.active_window:
@@ -231,11 +238,12 @@ class DownloaderApp(Adw.Application):
         self.status.set_label("Loading video information…")
         def run():
             try:
-                result = self.downloader.get_video_info(url)
+                result = self.downloader.get_video_info(url, playlist=(name == "playlist"))
             except Exception as exc:
                 result = {"success": False, "error": str(exc)}
-            GLib.idle_add(self.show_info, name, url, generation, result)
-        threading.Thread(target=run, daemon=True).start()
+            if not self.closing:
+                GLib.idle_add(self.show_info, name, url, generation, result)
+        self.workers.submit(run)
 
     def show_info(self, name, url, generation, result):
         if generation != self.preview_generation or self.inputs[name].get_text().strip() != url:
@@ -270,11 +278,12 @@ class DownloaderApp(Adw.Application):
         options = {"cover": self.cover, "metadata": self.metadata, "high_quality": self.downloader.settings.get("high_quality", False), "organize_files": self.downloader.settings.get("organize_files", True)}
         def run():
             try:
-                result = self.downloader.download_audio(url, fmt or self.format, options)
+                result = self.downloader.download_audio(url, fmt or self.format, options, playlist=(name == "playlist"))
             except Exception as exc:
                 result = {"success": False, "error": str(exc)}
-            GLib.idle_add(self.download_finished, name, result)
-        threading.Thread(target=run, daemon=True).start()
+            if not self.closing:
+                GLib.idle_add(self.download_finished, name, result)
+        self.workers.submit(run)
         GLib.timeout_add(150, self.poll_progress, name)
 
     def poll_progress(self, name):

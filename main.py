@@ -12,7 +12,10 @@ def main():
     except (ImportError, ValueError) as exc:
         print(f"Could not start the app: {exc}\nInstall GTK 4, libadwaita, PyGObject and yt-dlp; see README.md.", file=sys.stderr)
         return 1
-    return DownloaderApp().run(sys.argv)
+    try:
+        return DownloaderApp().run(sys.argv)
+    except KeyboardInterrupt:
+        return 130
 
 
 if __name__ == "__main__":
