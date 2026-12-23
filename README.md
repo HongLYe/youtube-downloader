@@ -1,28 +1,51 @@
 # YouTube Audio Downloader
 
-A Linux desktop application for downloading audio from YouTube videos and playlists. The interface uses GTK 4 and libadwaita, with no embedded web browser. It retains the original interface's sidebar, cards, colors, download options, history, and preferences.
+YouTube Audio Downloader is a Linux desktop app that saves audio from YouTube videos and playlists as **M4A or MP3**. It can add cover art and track details, keep a download history, and let you choose where files are saved.
 
-## Requirements
+The app downloads audio only. It does not save video.
 
-- Linux with GTK 4 and libadwaita
-- Python 3, PyGObject, yt-dlp and FFmpeg
+## What you can do
 
-On Arch Linux / Omarchy, install the distribution packages `gtk4`, `libadwaita`, `python-gobject`, `python-yt-dlp` and `ffmpeg`. If using a virtual environment, make sure it can access the system PyGObject package (for example, create it using `/usr/bin/python -m venv --system-site-packages .venv`). Install yt-dlp with `python -m pip install -r requirements.txt` when it is not available through your distribution. Use the same Python environment for PyGObject and yt-dlp.
+- Download one video or a whole playlist.
+- Choose M4A or MP3, with optional cover art and metadata.
+- Search your history, play a file, show it in the file manager, or download it again.
+- Choose a download folder and a light, dark, or system theme.
 
-Run from the project directory:
+## Install and run
+
+The current desktop app supports **Linux** and needs GTK 4, libadwaita, PyGObject, Python 3.11 or newer, and FFmpeg.
+
+On Arch Linux or Omarchy:
 
 ```bash
+sudo pacman -S gtk4 libadwaita python python-gobject ffmpeg git
+git clone https://github.com/HongLYe/youtube-downloader.git
+cd youtube-downloader
+/usr/bin/python -m venv --system-site-packages .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
 python main.py
 ```
 
-For the project layout, development setup, and tests, see the [developer guide](docs/DEVELOPER_GUIDE.md). See the [Linux distribution guide](DISTRIBUTION.md) for package instructions.
+FFmpeg must be available on your `PATH`. For other Linux distributions and package builds, see the [Linux distribution guide](DISTRIBUTION.md).
 
-The GTK interface is Linux-first; this version does not yet provide Windows or macOS packaging. Preferences and download history are stored in the per-user configuration directory (`$XDG_CONFIG_HOME/youtube-audio-downloader`, or `~/.config/youtube-audio-downloader`). Existing project-local settings and history are copied there on first launch.
+## Download audio
 
-## Usage
+1. Open **Download Audio** and paste a YouTube video link.
+2. Optionally select **Preview** to check the video details.
+3. Choose M4A or MP3 and whether to add cover art and metadata.
+4. Select **Download Audio**. The file appears in the configured Download Folder, which defaults to `downloads/songs`.
 
-Paste a video or playlist URL, optionally preview it, select M4A or MP3 and the cover/metadata options, and start the download. Download work runs in the background. Use History to search, re-download, play or reveal files; use Preferences and Download Folder to configure subsequent downloads. FFmpeg must be available on PATH. Place an optional `www.youtube.com_cookies.txt` in the project directory for authenticated downloads.
+To save a playlist, open **Playlist**, paste the playlist link, and select **Download Playlist**. A YouTube Mix is limited to the first 50 songs because YouTube generates its entries dynamically.
 
-Use **Download Audio** for one song, even if its URL includes a playlist. Use **Playlist** to download the list. For a YouTube Mix, use its full video watch URL including the `list` parameter, or a playlist link whose ID starts with `RD` followed by a video ID. Mixes are limited to the first 50 songs per download because YouTube generates them dynamically. YouTube may restrict some Mixes or require authentication.
+You can change the output folder from **Download Folder** and find past downloads under **History**.
 
-Please respect YouTube's terms and applicable copyright laws.
+## Optional cookies
+
+Some videos require a signed-in YouTube account. You can place an exported cookies file named `www.youtube.com_cookies.txt` in the project directory. Keep this file private and do not share or commit it.
+
+## Developer information
+
+For the project layout, development setup, and tests, see the [developer guide](docs/DEVELOPER_GUIDE.md).
+
+Please download only content you have permission to save, and follow YouTube's terms and applicable copyright laws.
