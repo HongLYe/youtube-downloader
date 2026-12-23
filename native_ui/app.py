@@ -442,10 +442,17 @@ class DownloaderApp(Adw.Application):
         dialog.show()
 
     def open_path(self, path, reveal=False):
-        if not os.path.exists(path):
-            self.status.set_label("File or folder no longer exists.")
+        try:
+            if not isinstance(path, str) or not path:
+                raise ValueError("Invalid path")
+            root = os.path.realpath(self.downloader.song_dir, strict=True)
+            target = os.path.realpath(path, strict=True)
+            if not os.path.isdir(root) or os.path.commonpath([root, target]) != root:
+                raise ValueError("Path outside the download folder")
+        except (OSError, ValueError, TypeError):
+            self.status.set_label("File or folder is unavailable or outside the download folder.")
             return
-        result = open_file(path, reveal=reveal)
+        result = open_file(target, reveal=reveal)
         if not result.get("success"):
             self.status.set_label("Could not open: " + result.get("error", "Unknown error"))
 
