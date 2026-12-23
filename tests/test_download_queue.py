@@ -32,3 +32,25 @@ def test_cancellation_of_queued_and_running_jobs():
     assert running.state == 'cancelled'
     assert queue.start_next() is None
     assert not queue.retry(running)
+
+
+def test_downloader_cancel_hook_stops_transfer(tmp_path):
+    from threading import Event
+    from unittest.mock import patch
+
+    from core.downloader import YouTubeAudioDownloader
+
+    cancel = Event()
+    with patch.object(YouTubeAudioDownloader, 'load_settings', return_value={'download_folder': str(tmp_path)}):
+        downloader = YouTubeAudioDownloader(str(tmp_path), state_dir=str(tmp_path))
+    info = {'success': True, 'data': {'title': 'Song', 'duration': '1:00', 'thumbnail': ''}}
+    with patch.object(downloader, 'get_video_info', return_value=info), \
+         patch('core.downloader.setup_authentication'), \
+         patch('core.downloader.yt_dlp.YoutubeDL') as factory:
+        def transfer(url, download):
+            cancel.set()
+            factory.call_args.args[0]['progress_hooks'][0]({'status': 'downloading'})
+        factory.return_value.__enter__.return_value.extract_info.side_effect = transfer
+        result = downloader.download_audio('https://youtube.com/watch?v=VuREnzyIxns', options={'_cancel_event': cancel})
+    assert result.get('cancelled') is True
+    assert downloader.get_download_history() == []
