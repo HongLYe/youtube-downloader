@@ -31,4 +31,4 @@ PyInstaller creates a one-folder application under `dist/` and a `tar.gz` archiv
 .venv/bin/ruff check .
 ```
 
-GitHub Actions runs these checks and builds the Linux package. The build does not create Windows or macOS releases.
+GitHub Actions runs these checks, builds the Linux package, and launches it briefly under a virtual display. This smoke test checks startup only; it does not verify downloads or replace a test on a target desktop. The build does not create Windows or macOS releases.
