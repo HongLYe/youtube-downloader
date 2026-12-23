@@ -74,7 +74,7 @@ disallow_untyped_defs = false
 ignore_missing_imports = true
 check_untyped_defs = true
 
-[tool.mypy.overrides]
+[[tool.mypy.overrides]]
 module = "yt_dlp.*"
 ignore_missing_imports = true
 

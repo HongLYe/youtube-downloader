@@ -8,6 +8,7 @@ import shutil
 import time
 import uuid
 from datetime import datetime
+from typing import Any
 
 import yt_dlp
 
@@ -75,7 +76,7 @@ class YouTubeAudioDownloader:
         os.makedirs(self.song_dir, exist_ok=True)
 
         self.download_history = self.load_download_history()
-        self.progress_queue = queue.Queue()
+        self.progress_queue: queue.Queue[Any] = queue.Queue()
         self.video_info_cache = {}
         self.last_error = None
         self._failure_count = 0
@@ -325,8 +326,8 @@ class YouTubeAudioDownloader:
             error = InvalidURLError(url)
             return {"success": False, "error": "Invalid YouTube URL", "error_code": error.code}
         if format not in SUPPORTED_FORMATS:
-            error = InvalidFormatError(format)
-            return {"success": False, "error": "Unsupported audio format", "error_code": error.code}
+            format_error = InvalidFormatError(format)
+            return {"success": False, "error": "Unsupported audio format", "error_code": format_error.code}
 
         options = options or {}
         self.last_error = None

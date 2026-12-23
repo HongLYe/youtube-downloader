@@ -1,6 +1,7 @@
 """GTK 4 interface; network and conversion work never runs on the UI thread."""
 import os
 from concurrent.futures import ThreadPoolExecutor
+from typing import Any
 
 import gi
 
@@ -36,11 +37,14 @@ def button(text, handler, css=None):
 
 
 class DownloaderApp(Adw.Application):
+    download_action: Any
+    playlist_action: Any
+
     def __init__(self):
         super().__init__(application_id="com.github.HongLYe.YoutubeDownloader")
         self.workers = ThreadPoolExecutor(max_workers=2, thread_name_prefix="youtube-downloader")
         self.closing = False
-        self.downloader = None
+        self.downloader: Any = None  # Initialized when the GTK application activates.
         self.busy = False
         self.pages = {}
         self.nav = {}
@@ -68,7 +72,9 @@ class DownloaderApp(Adw.Application):
         self.metadata = self.downloader.settings.get("add_metadata", True)
         provider = Gtk.CssProvider()
         provider.load_from_path(os.path.join(os.path.dirname(__file__), "style.css"))
-        Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        display = Gdk.Display.get_default()
+        if display is not None:
+            Gtk.StyleContext.add_provider_for_display(display, provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
         self.window = Adw.ApplicationWindow(application=self, title="YouTube Audio Downloader", default_width=1200, default_height=700)
         self.window.set_size_request(900, 600)
         self.root = box(css="app-root")
