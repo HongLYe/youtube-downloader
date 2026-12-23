@@ -183,3 +183,15 @@ def test_selected_playlist_positions_are_passed_to_ytdlp(tmp_path):
         factory.return_value.__enter__.return_value.extract_info.return_value = {'entries': []}
         downloader.download_playlist('https://youtube.com/playlist?list=PL123', options={'playlist_items': [1, 3]})
     assert factory.call_args.args[0]['playlist_items'] == '1,3'
+
+
+def test_playlist_preview_keeps_tracks_when_entries_are_an_iterator(tmp_path):
+    with patch.object(YouTubeAudioDownloader, 'load_settings', return_value={'download_folder': str(tmp_path)}):
+        downloader = YouTubeAudioDownloader(str(tmp_path), state_dir=str(tmp_path))
+    with patch('core.downloader.yt_dlp.YoutubeDL') as factory, patch('core.downloader.setup_authentication'):
+        factory.return_value.__enter__.return_value.extract_info.return_value = {
+            'title': 'Playlist', 'entries': iter([{'id': 'a', 'title': 'First'}, {'id': 'b', 'title': 'Second'}])
+        }
+        result = downloader.get_playlist_info('https://youtube.com/playlist?list=PL123')
+    assert result['data']['video_count'] == 2
+    assert [track['title'] for track in result['data']['tracks']] == ['First', 'Second']
