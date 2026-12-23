@@ -13,6 +13,7 @@ from core import YouTubeAudioDownloader
 from core.audio_formats import ENCODERS
 from core.download_queue import DownloadJob, DownloadQueue
 from core.presets import build_preset
+from core.subtitles import parse_subtitle_languages
 from core.validators import is_valid_youtube_url
 from utils.platform import open_file
 
@@ -204,6 +205,12 @@ class DownloaderApp(Adw.Application):
         setattr(self, f"{name}_quality", quality)
         options.append(quality)
         options.append(label("FLAC and WAV require Best quality and can create large files. Cover art is embedded only in M4A and MP3.", "muted", True))
+        subtitle_switch = Gtk.CheckButton(label="Download subtitles (including automatic captions, when available)")
+        setattr(self, f"{name}_subtitles", subtitle_switch)
+        options.append(subtitle_switch)
+        subtitle_languages = Gtk.Entry(placeholder_text="Subtitle languages, e.g. en, fr", text="en")
+        setattr(self, f"{name}_subtitle_languages", subtitle_languages)
+        options.append(subtitle_languages)
         presets = self.card(page, "Download presets")
         preset_name = Gtk.Entry(placeholder_text="Preset name")
         setattr(self, f"{name}_preset_name", preset_name)
@@ -356,6 +363,12 @@ class DownloaderApp(Adw.Application):
         self.navigate(name)
         quality = ("128", "192", "256", "320", "best")[getattr(self, f"{name}_quality").get_selected()]
         options = {"cover": self.cover, "metadata": self.metadata, "quality": quality, "organize_files": self.downloader.settings.get("organize_files", True)}
+        if getattr(self, f"{name}_subtitles").get_active():
+            try:
+                options["subtitle_languages"] = parse_subtitle_languages(getattr(self, f"{name}_subtitle_languages").get_text())
+            except ValueError as error:
+                self.status.set_label(str(error))
+                return
         self.queue.add(url, fmt or self.format, options, name == "playlist")
         self.status.set_label("Added to download queue.")
         self.refresh_queue()
