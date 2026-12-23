@@ -580,7 +580,9 @@ class YouTubeAudioDownloader:
 
             details = f"Speed: {speed_str} | Downloaded: {downloaded_str} / {total_str} | ETA: {eta_str}"
 
-            self.progress_queue.put(("progress", percent, f"Downloading... {percent:.1f}%", details))
+            title = (d.get("info_dict") or {}).get("title")
+            status = f"Downloading {title}… {percent:.1f}%" if title else f"Downloading... {percent:.1f}%"
+            self.progress_queue.put(("progress", percent, status, details))
 
         elif d["status"] == "finished":
             self.progress_queue.put(("progress", 100, "Processing audio...", "Converting format..."))
