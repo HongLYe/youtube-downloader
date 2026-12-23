@@ -11,6 +11,7 @@ from gi.repository import Adw, Gdk, GLib, Gtk, Pango
 
 from core import YouTubeAudioDownloader
 from core.download_queue import DownloadJob, DownloadQueue
+from core.duplicates import find_duplicate
 from core.validators import is_valid_youtube_url
 from utils.platform import open_file
 
@@ -321,9 +322,34 @@ class DownloaderApp(Adw.Application):
             self.start_next_job()
 
     def start_next_job(self):
-        job = self.queue.start_next()
-        if job is None:
+        candidate = self.queue.start_next()
+        if candidate is None:
             return
+        job: DownloadJob = candidate
+        duplicate = None if job.playlist else find_duplicate(job.url, self.downloader.get_download_history())
+        if duplicate:
+            self.refresh_queue()
+            dialog = Adw.MessageDialog(transient_for=self.window, heading="Already downloaded", body="This video is already in your history:\n" + duplicate["file_path"])
+            dialog.add_response("skip", "Skip")
+            dialog.add_response("download", "Download Again")
+            dialog.set_default_response("skip")
+            dialog.set_close_response("skip")
+            def respond(_dialog, response):
+                if self.closing or self.queue.active is not job:
+                    return
+                if response == "download":
+                    self.run_job(job)
+                else:
+                    self.queue.finish(job, {"success": False, "cancelled": True})
+                    self.status.set_label("Existing file: " + duplicate["file_path"])
+                    self.refresh_queue()
+                    self.start_next_job()
+            dialog.connect("response", respond)
+            dialog.present()
+            return
+        self.run_job(job)
+
+    def run_job(self, job):
         # Progress is shared by the downloader, so discard the previous job's updates.
         list(self.downloader.process_progress_queue())
         name = "playlist" if job.playlist else "download"
