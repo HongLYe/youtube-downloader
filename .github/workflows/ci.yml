@@ -3,6 +3,8 @@ name: CI
 on:
   push:
   pull_request:
+  schedule:
+    - cron: '23 4 * * 1'
   release:
     types: [published]
 
@@ -10,8 +12,23 @@ permissions:
   contents: read
 
 jobs:
+  dependency-audit:
+    name: Audit Python dependencies
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install dependencies and audit tool
+        run: python -m pip install -r requirements.txt -r requirements-build.txt pip-audit
+      - name: Audit installed Python packages
+        run: python -m pip_audit
+
   quality:
     name: Tests, lint and type check
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
