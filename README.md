@@ -38,6 +38,8 @@ FFmpeg must be available on your `PATH`. For other Linux distributions and packa
 
 To save a playlist, open **Playlist**, paste the playlist link, and select **Download Playlist**. A YouTube Mix is limited to the first 50 songs because YouTube generates its entries dynamically.
 
+You can add more links while a download is running. The Download Queue shows each job and processes them one at a time. Use **Cancel** on a queued or running job, or **Retry** on a failed job. Cancellation takes effect at the next download or processing checkpoint; a network request or FFmpeg conversion already in progress may take time to finish. Partially downloaded files may remain. The queue is cleared when the app exits.
+
 You can change the output folder from **Download Folder** and find past downloads under **History**.
 
 ## Optional cookies
