@@ -92,3 +92,21 @@ def test_cancel_during_postprocessing_is_reported(tmp_path):
         result = downloader.download_audio('https://youtube.com/watch?v=VuREnzyIxns', options={'_cancel_event': cancel})
     assert result.get('cancelled') is True
     assert downloader.get_download_history() == []
+
+
+def test_scheduled_jobs_wait_without_blocking_ready_jobs():
+    queue = DownloadQueue()
+    later = queue.add('later', 'm4a', {}, False, scheduled_at=200)
+    ready = queue.add('now', 'm4a', {}, False)
+    assert queue.start_next(now=100) is ready
+    queue.finish(ready, {'success': True})
+    assert queue.start_next(now=199) is None
+    assert later.state == 'queued'
+    assert queue.start_next(now=200) is later
+
+
+def test_cancel_scheduled_job_prevents_start():
+    queue = DownloadQueue()
+    job = queue.add('later', 'm4a', {}, False, scheduled_at=200)
+    assert queue.cancel(job)
+    assert queue.start_next(now=300) is None
