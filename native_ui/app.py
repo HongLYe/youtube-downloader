@@ -1,6 +1,8 @@
 """GTK 4 interface; network and conversion work never runs on the UI thread."""
 import os
+import time
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 from typing import Any
 
 import gi
@@ -53,6 +55,7 @@ class DownloaderApp(Adw.Application):
         self.inputs = {}
         self.cards = {}
         self.progress_widgets = {}
+        self.schedule_inputs = {}
         self.active_page = "download"
         self.format = "m4a"
         self.cover = True
@@ -126,6 +129,7 @@ class DownloaderApp(Adw.Application):
         self.navigate("download")
         self.update_dark_class()
         self.window.present()
+        GLib.timeout_add_seconds(1, self.poll_scheduled_jobs)
 
     def apply_theme(self, theme):
         style = {"dark": Adw.ColorScheme.FORCE_DARK, "light": Adw.ColorScheme.FORCE_LIGHT}.get(theme, Adw.ColorScheme.DEFAULT)
@@ -196,6 +200,9 @@ class DownloaderApp(Adw.Application):
             grid.attach(tile, index, 0, 1, 1)
             setattr(self, f"{name}_{value}", tile)
         options.append(grid)
+        schedule = Gtk.Entry(placeholder_text="Optional start time: YYYY-MM-DD HH:MM (local)")
+        options.append(schedule)
+        self.schedule_inputs[name] = schedule
         progress = self.card(page, "Download Progress")
         bar = Gtk.ProgressBar(show_text=True)
         status = label("Starting…", "muted", True)
@@ -281,7 +288,18 @@ class DownloaderApp(Adw.Application):
             return
         self.navigate(name)
         options = {"cover": self.cover, "metadata": self.metadata, "high_quality": self.downloader.settings.get("high_quality", False), "organize_files": self.downloader.settings.get("organize_files", True)}
-        self.queue.add(url, fmt or self.format, options, name == "playlist")
+        scheduled_at = None
+        schedule_text = self.schedule_inputs[name].get_text().strip()
+        if schedule_text:
+            try:
+                scheduled_at = datetime.strptime(schedule_text, "%Y-%m-%d %H:%M").timestamp()
+            except (ValueError, OverflowError, OSError):
+                self.status.set_label("Enter a valid local time in YYYY-MM-DD HH:MM format.")
+                return
+            if scheduled_at <= time.time():
+                self.status.set_label("Choose a future start time.")
+                return
+        self.queue.add(url, fmt or self.format, options, name == "playlist", scheduled_at=scheduled_at)
         self.status.set_label("Added to download queue.")
         self.refresh_queue()
         self.start_next_job()
@@ -298,6 +316,8 @@ class DownloaderApp(Adw.Application):
             for job in self.queue.jobs:
                 row = box(False, 8)
                 description = job.state.capitalize()
+                if job.state == "queued" and job.scheduled_at and job.scheduled_at > time.time():
+                    description = "Scheduled for " + datetime.fromtimestamp(job.scheduled_at).strftime("%Y-%m-%d %H:%M")
                 if job.state == "downloading" and job.cancel_event.is_set():
                     description = "Cancelling…"
                 if job.state == "failed":
@@ -319,6 +339,12 @@ class DownloaderApp(Adw.Application):
         if self.queue.retry(job):
             self.refresh_queue()
             self.start_next_job()
+
+    def poll_scheduled_jobs(self):
+        if self.closing:
+            return False
+        self.start_next_job()
+        return True
 
     def start_next_job(self):
         job = self.queue.start_next()
