@@ -19,3 +19,12 @@ def test_preset_rejects_invalid_choices(tmp_path, audio_format, quality):
 def test_preset_requires_existing_folder(tmp_path):
     with pytest.raises(ValueError):
         build_preset("mp3", "192", True, True, str(tmp_path / "missing"))
+
+
+def test_preset_persists_in_settings(tmp_path):
+    from core.storage import JsonStore
+
+    store = JsonStore(str(tmp_path / "settings.json"), str(tmp_path / "history.json"))
+    preset = build_preset("mp3", "128", True, False, str(tmp_path))
+    assert store.save_settings({"presets": {"Phone": preset}})
+    assert store.load_settings({})["presets"]["Phone"] == preset
