@@ -505,9 +505,16 @@ class DownloaderApp(Adw.Application):
         info.append(label("All downloaded audio files are saved to this folder. You can change the location at any time.", "muted", True))
 
     def choose_folder(self, _button):
+        if self.queue.has_pending_jobs():
+            self.status.set_label("Wait for queued downloads to finish before changing the folder.")
+            return
         dialog = Gtk.FileChooserNative(title="Choose download folder", transient_for=self.window, action=Gtk.FileChooserAction.SELECT_FOLDER, accept_label="Select", cancel_label="Cancel")
         def response(chooser, result):
             if result == Gtk.ResponseType.ACCEPT:
+                if self.queue.has_pending_jobs():
+                    self.status.set_label("Wait for queued downloads to finish before changing the folder.")
+                    chooser.destroy()
+                    return
                 selected = chooser.get_file()
                 path = selected.get_path() if selected else None
                 if path:
@@ -521,10 +528,17 @@ class DownloaderApp(Adw.Application):
         dialog.show()
 
     def open_path(self, path, reveal=False):
-        if not os.path.exists(path):
-            self.status.set_label("File or folder no longer exists.")
+        try:
+            if not isinstance(path, str) or not path:
+                raise ValueError("Invalid path")
+            root = os.path.realpath(self.downloader.song_dir, strict=True)
+            target = os.path.realpath(path, strict=True)
+            if not os.path.isdir(root) or os.path.commonpath([root, target]) != root:
+                raise ValueError("Path outside the download folder")
+        except (OSError, ValueError, TypeError):
+            self.status.set_label("File or folder is unavailable or outside the download folder.")
             return
-        result = open_file(path, reveal=reveal)
+        result = open_file(target, reveal=reveal)
         if not result.get("success"):
             self.status.set_label("Could not open: " + result.get("error", "Unknown error"))
 

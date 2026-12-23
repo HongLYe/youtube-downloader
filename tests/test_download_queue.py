@@ -110,3 +110,14 @@ def test_cancel_scheduled_job_prevents_start():
     job = queue.add('later', 'm4a', {}, False, scheduled_at=200)
     assert queue.cancel(job)
     assert queue.start_next(now=300) is None
+
+
+def test_pending_jobs_track_queued_active_and_finished_states():
+    queue = DownloadQueue()
+    assert not queue.has_pending_jobs()
+    job = queue.add("https://example.com", "mp3", {}, False)
+    assert queue.has_pending_jobs()
+    queue.start_next()
+    assert queue.has_pending_jobs()
+    queue.finish(job, {"success": True})
+    assert not queue.has_pending_jobs()
