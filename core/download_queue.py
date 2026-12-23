@@ -34,7 +34,7 @@ class DownloadQueue:
             self.active = job
         return job
 
-    def finish(self, job, result):
+    def finish(self, job: DownloadJob, result):
         if job is not self.active:
             raise ValueError('Job is not active')
         job.result = result

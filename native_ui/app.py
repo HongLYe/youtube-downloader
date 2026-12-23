@@ -10,6 +10,7 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, GLib, Gtk, Pango
 
 from core import YouTubeAudioDownloader
+from core.download_queue import DownloadJob, DownloadQueue
 from core.validators import is_valid_youtube_url
 from utils.platform import open_file
 
@@ -45,7 +46,8 @@ class DownloaderApp(Adw.Application):
         self.workers = ThreadPoolExecutor(max_workers=2, thread_name_prefix="youtube-downloader")
         self.closing = False
         self.downloader: Any = None  # Initialized when the GTK application activates.
-        self.busy = False
+        self.queue = DownloadQueue()
+        self.queue_lists = {}
         self.pages = {}
         self.nav = {}
         self.inputs = {}
@@ -60,6 +62,8 @@ class DownloaderApp(Adw.Application):
 
     def do_shutdown(self):
         self.closing = True
+        if self.queue.active:
+            self.queue.cancel(self.queue.active)
         self.workers.shutdown(wait=False, cancel_futures=True)
         Adw.Application.do_shutdown(self)
 
@@ -118,6 +122,7 @@ class DownloaderApp(Adw.Application):
         self.make_about_page()
         self.status = label("Ready", "statusbar")
         self.root.append(self.status)
+        self.refresh_queue()
         self.navigate("download")
         self.update_dark_class()
         self.window.present()
@@ -202,6 +207,10 @@ class DownloaderApp(Adw.Application):
         action.set_halign(Gtk.Align.END)
         page.append(action)
         setattr(self, name + "_action", action)
+        queue_card = self.card(page, "Download Queue")
+        queue_list = box(spacing=8)
+        queue_card.append(queue_list)
+        self.queue_lists[name] = queue_list
 
     def option_changed(self, widget, name, value):
         if value in ("m4a", "mp3"):
@@ -266,39 +275,82 @@ class DownloaderApp(Adw.Application):
         return False
 
     def start_download(self, name, url=None, fmt=None):
-        if self.busy:
-            self.status.set_label("A download is already running.")
-            return
         url = (url or self.inputs[name].get_text()).strip()
         if not is_valid_youtube_url(url):
             self.status.set_label("Enter a valid YouTube URL.")
             return
         self.navigate(name)
-        self.busy = True
-        self.download_action.set_sensitive(False)
-        self.playlist_action.set_sensitive(False)
+        options = {"cover": self.cover, "metadata": self.metadata, "high_quality": self.downloader.settings.get("high_quality", False), "organize_files": self.downloader.settings.get("organize_files", True)}
+        self.queue.add(url, fmt or self.format, options, name == "playlist")
+        self.status.set_label("Added to download queue.")
+        self.refresh_queue()
+        self.start_next_job()
+
+    def refresh_queue(self):
+        for queue_list in self.queue_lists.values():
+            child = queue_list.get_first_child()
+            while child:
+                next_child = child.get_next_sibling()
+                queue_list.remove(child)
+                child = next_child
+            if not self.queue.jobs:
+                queue_list.append(label("No downloads queued.", "muted"))
+            for job in self.queue.jobs:
+                row = box(False, 8)
+                description = job.state.capitalize()
+                if job.state == "downloading" and job.cancel_event.is_set():
+                    description = "Cancelling…"
+                if job.state == "failed":
+                    description += ": " + str(job.result.get("error", "Unknown error"))
+                text = label(job.url + "\n" + description, "muted", True)
+                text.set_hexpand(True)
+                row.append(text)
+                if job.state in ("queued", "downloading") and not job.cancel_event.is_set():
+                    row.append(button("Cancel", lambda _b, j=job: self.cancel_job(j)))
+                elif job.state == "failed":
+                    row.append(button("Retry", lambda _b, j=job: self.retry_job(j)))
+                queue_list.append(row)
+
+    def cancel_job(self, job):
+        if self.queue.cancel(job):
+            self.refresh_queue()
+
+    def retry_job(self, job):
+        if self.queue.retry(job):
+            self.refresh_queue()
+            self.start_next_job()
+
+    def start_next_job(self):
+        job = self.queue.start_next()
+        if job is None:
+            return
+        # Progress is shared by the downloader, so discard the previous job's updates.
+        list(self.downloader.process_progress_queue())
+        name = "playlist" if job.playlist else "download"
         progress, bar, status = self.progress_widgets[name]
         progress.set_visible(True)
         bar.set_fraction(0)
         bar.set_text("0%")
         status.set_label("Starting download…")
-        options = {"cover": self.cover, "metadata": self.metadata, "high_quality": self.downloader.settings.get("high_quality", False), "organize_files": self.downloader.settings.get("organize_files", True)}
+        self.refresh_queue()
         def run():
             try:
-                result = self.downloader.download_audio(url, fmt or self.format, options, playlist=(name == "playlist"))
+                options = dict(job.options, _cancel_event=job.cancel_event)
+                result = self.downloader.download_audio(job.url, job.format, options, playlist=job.playlist)
             except Exception as exc:
                 result = {"success": False, "error": str(exc)}
             if not self.closing:
-                GLib.idle_add(self.download_finished, name, result)
+                GLib.idle_add(self.download_finished, job, result)
         self.workers.submit(run)
-        GLib.timeout_add(150, self.poll_progress, name)
+        GLib.timeout_add(150, self.poll_progress, job)
 
-    def poll_progress(self, name):
-        if not self.busy:
+    def poll_progress(self, job: DownloadJob):
+        if self.queue.active is not job:
             return False
         messages = list(self.downloader.process_progress_queue())
         latest = messages[-1] if messages else None
         if latest:
+            name = "playlist" if job.playlist else "download"
             _, bar, text = self.progress_widgets[name]
             fraction = max(0, min(1, latest["percent"] / 100))
             bar.set_fraction(fraction)
@@ -306,22 +358,23 @@ class DownloaderApp(Adw.Application):
             text.set_label(latest["status"] + "\n" + latest["details"])
         return True
 
-    def download_finished(self, name, result):
-        self.busy = False
-        self.download_action.set_sensitive(True)
-        self.playlist_action.set_sensitive(True)
+    def download_finished(self, job, result):
+        self.queue.finish(job, result)
+        name = "playlist" if job.playlist else "download"
         _, bar, status = self.progress_widgets[name]
         if result.get("success"):
             bar.set_fraction(1)
             bar.set_text("100%")
             message = result.get("message", "Download completed successfully.")
-            status.set_label(message)
-            self.status.set_label(message)
             self.refresh_history()
+        elif result.get("cancelled"):
+            message = "Download cancelled."
         else:
             message = "Download failed: " + str(result.get("error", "Unknown error"))
-            status.set_label(message)
-            self.status.set_label(message)
+        status.set_label(message)
+        self.status.set_label(message)
+        self.refresh_queue()
+        self.start_next_job()
         return False
 
     def make_history_page(self):

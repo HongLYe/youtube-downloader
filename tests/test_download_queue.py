@@ -54,3 +54,41 @@ def test_downloader_cancel_hook_stops_transfer(tmp_path):
         result = downloader.download_audio('https://youtube.com/watch?v=VuREnzyIxns', options={'_cancel_event': cancel})
     assert result.get('cancelled') is True
     assert downloader.get_download_history() == []
+
+
+def test_cancel_before_playlist_metadata_does_not_start_network(tmp_path):
+    from threading import Event
+    from unittest.mock import patch
+
+    from core.downloader import YouTubeAudioDownloader
+
+    cancel = Event()
+    cancel.set()
+    with patch.object(YouTubeAudioDownloader, 'load_settings', return_value={'download_folder': str(tmp_path)}):
+        downloader = YouTubeAudioDownloader(str(tmp_path), state_dir=str(tmp_path))
+    with patch.object(downloader, 'get_playlist_info') as metadata:
+        result = downloader.download_audio('https://youtube.com/playlist?list=PL123', options={'_cancel_event': cancel}, playlist=True)
+    assert result.get('cancelled') is True
+    metadata.assert_not_called()
+
+
+def test_cancel_during_postprocessing_is_reported(tmp_path):
+    from threading import Event
+    from unittest.mock import patch
+
+    from core.downloader import YouTubeAudioDownloader
+
+    cancel = Event()
+    with patch.object(YouTubeAudioDownloader, 'load_settings', return_value={'download_folder': str(tmp_path)}):
+        downloader = YouTubeAudioDownloader(str(tmp_path), state_dir=str(tmp_path))
+    info = {'success': True, 'data': {'title': 'Song', 'duration': '1:00', 'thumbnail': ''}}
+    with patch.object(downloader, 'get_video_info', return_value=info), \
+         patch('core.downloader.setup_authentication'), \
+         patch('core.downloader.yt_dlp.YoutubeDL') as factory:
+        def transfer(url, download):
+            cancel.set()
+            factory.call_args.args[0]['postprocessor_hooks'][0]({'status': 'started'})
+        factory.return_value.__enter__.return_value.extract_info.side_effect = transfer
+        result = downloader.download_audio('https://youtube.com/watch?v=VuREnzyIxns', options={'_cancel_event': cancel})
+    assert result.get('cancelled') is True
+    assert downloader.get_download_history() == []

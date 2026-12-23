@@ -36,6 +36,10 @@ def _safe_filename(value, limit):
     return _UNSAFE_FILENAME_CHARS.sub("_", str(value))[:limit]
 
 
+class DownloadCancelled(Exception):
+    """Stop yt-dlp at a safe cancellation checkpoint."""
+
+
 class YouTubeAudioDownloader:
     """Handles YouTube audio downloads without any UI dependencies."""
 
@@ -172,6 +176,12 @@ class YouTubeAudioDownloader:
             self._circuit_open = True
             logger.warning("Circuit breaker opened", extra={"operation": operation})
 
+    @staticmethod
+    def _check_cancel(options):
+        event = options.get("_cancel_event")
+        if event is not None and event.is_set():
+            raise DownloadCancelled()
+
     def _build_download_options(self, output_template, format, options, *, playlist=False):
         """Build yt-dlp settings shared by single-video and playlist downloads."""
         ydl_options = {
@@ -189,6 +199,12 @@ class YouTubeAudioDownloader:
                 "preferredquality": "256" if options.get("high_quality", False) else "192",
             }],
         }
+        def cancellation_hook(data):
+            self._check_cancel(options)
+            self.progress_hook(data)
+
+        ydl_options["progress_hooks"] = [cancellation_hook]
+        ydl_options["postprocessor_hooks"] = [lambda _data: self._check_cancel(options)]
         if playlist:
             ydl_options["ignoreerrors"] = True
         if options.get("metadata", True):
@@ -346,7 +362,9 @@ class YouTubeAudioDownloader:
                     "retry_after": error.retry_after, "request_id": request_id}
 
         try:
+            self._check_cancel(options)
             video_info = self.get_video_info(url, playlist=False)
+            self._check_cancel(options)
             if not video_info["success"]:
                 self._record_failure("download_audio")
                 return video_info
@@ -358,6 +376,7 @@ class YouTubeAudioDownloader:
 
             with yt_dlp.YoutubeDL(ydl_opts) as ydl:
                 result = ydl.extract_info(url, download=True)
+                self._check_cancel(options)
                 actual_file = ydl.prepare_filename(result)
                 actual_file = os.path.splitext(actual_file)[0] + f".{format}"
 
@@ -382,6 +401,8 @@ class YouTubeAudioDownloader:
 
             return {"success": True, "data": download_data}
         except Exception as e:
+            if options.get("_cancel_event") and options["_cancel_event"].is_set():
+                return {"success": False, "cancelled": True}
             self.last_error = str(e)
             self._record_failure("download_audio")
             typed_error = classify_ytdlp_error(e, request_id=request_id)
@@ -409,7 +430,9 @@ class YouTubeAudioDownloader:
 
         try:
             self.progress_queue.put(("progress", 0, "Loading playlist…", "Fetching playlist information before download."))
+            self._check_cancel(options)
             playlist_info = self.get_playlist_info(playlist_url)
+            self._check_cancel(options)
             if not playlist_info["success"]:
                 self._record_failure("download_playlist")
                 return playlist_info
@@ -438,6 +461,7 @@ class YouTubeAudioDownloader:
             with yt_dlp.YoutubeDL(ydl_opts) as ydl:
                 try:
                     result = ydl.extract_info(playlist_url, download=True)
+                    self._check_cancel(options)
                     entries = result.get("entries") or []
 
                     # Add EACH SONG to history individually with its own thumbnail
@@ -479,6 +503,8 @@ class YouTubeAudioDownloader:
                             downloaded_count += 1
 
                 except Exception as e:
+                    if options.get("_cancel_event") and options["_cancel_event"].is_set():
+                        return {"success": False, "cancelled": True}
                     self._record_failure("download_playlist")
                     typed_error = classify_ytdlp_error(e, request_id=request_id)
                     logger.error("Playlist download failed", extra={"request_id": request_id,
@@ -513,6 +539,8 @@ class YouTubeAudioDownloader:
                 "message": f"Downloaded {downloaded_count}/{video_count} videos to {playlist_folder}"
             }
         except Exception as e:
+            if options.get("_cancel_event") and options["_cancel_event"].is_set():
+                return {"success": False, "cancelled": True}
             self._record_failure("download_playlist")
             typed_error = classify_ytdlp_error(e, request_id=request_id)
             logger.error("Playlist download failed", extra={"request_id": request_id,
