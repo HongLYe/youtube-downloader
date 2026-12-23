@@ -1,5 +1,5 @@
 # Build dependencies
-pyinstaller>=6.0.0
+pyinstaller>=6.22.3
 
 # Testing dependencies
 pytest>=7.0.0
