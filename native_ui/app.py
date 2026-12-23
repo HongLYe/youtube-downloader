@@ -296,6 +296,9 @@ class DownloaderApp(Adw.Application):
         if not is_valid_youtube_url(url):
             self.status.set_label("Enter a valid YouTube URL.")
             return
+        if name == "playlist" and self.playlist_preview_url and self.playlist_preview_url != url:
+            self.status.set_label("Preview the new playlist before downloading.")
+            return
         self.navigate(name)
         options = {"cover": self.cover, "metadata": self.metadata, "high_quality": self.downloader.settings.get("high_quality", False), "organize_files": self.downloader.settings.get("organize_files", True)}
         if name == "playlist" and self.playlist_preview_url == url and self.playlist_checks:
