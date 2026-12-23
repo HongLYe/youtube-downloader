@@ -10,6 +10,7 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, GLib, Gtk, Pango
 
 from core import YouTubeAudioDownloader
+from core.audio_formats import ENCODERS
 from core.download_queue import DownloadJob, DownloadQueue
 from core.validators import is_valid_youtube_url
 from utils.platform import open_file
@@ -183,7 +184,7 @@ class DownloaderApp(Adw.Application):
         self.cards[name] = (preview, preview_text)
         options = self.card(page, "Options")
         grid = Gtk.Grid(column_spacing=10, row_spacing=10, column_homogeneous=True)
-        for index, (text, detail, value) in enumerate([("M4A", "High quality", "m4a"), ("MP3", "Universal", "mp3"), ("Cover Art", "Thumbnail", "cover"), ("Metadata", "Tags", "metadata")]):
+        for index, (text, detail, value) in enumerate([("M4A", "High quality", "m4a"), ("MP3", "Universal", "mp3"), ("Ogg Vorbis", "Open format", "vorbis"), ("FLAC", "Lossless", "flac"), ("WAV", "Lossless", "wav"), ("Cover Art", "Thumbnail", "cover"), ("Metadata", "Tags", "metadata")]):
             tile = Gtk.ToggleButton()
             content = box(spacing=6)
             content.set_halign(Gtk.Align.CENTER)
@@ -193,9 +194,15 @@ class DownloaderApp(Adw.Application):
             tile.add_css_class("option")
             tile.set_active(value == self.format or (value == "cover" and self.cover) or (value == "metadata" and self.metadata))
             tile.connect("toggled", self.option_changed, name, value)
-            grid.attach(tile, index, 0, 1, 1)
+            grid.attach(tile, index % 4, index // 4, 1, 1)
             setattr(self, f"{name}_{value}", tile)
         options.append(grid)
+        options.append(label("Quality", "option-title"))
+        quality = Gtk.DropDown.new_from_strings(["128 kbps", "192 kbps", "256 kbps", "320 kbps", "Best"])
+        quality.set_selected(2 if self.downloader.settings.get("high_quality", False) else 1)
+        setattr(self, f"{name}_quality", quality)
+        options.append(quality)
+        options.append(label("FLAC and WAV require Best quality and can create large files. Cover art is embedded only in M4A and MP3.", "muted", True))
         progress = self.card(page, "Download Progress")
         bar = Gtk.ProgressBar(show_text=True)
         status = label("Starting…", "muted", True)
@@ -213,16 +220,16 @@ class DownloaderApp(Adw.Application):
         self.queue_lists[name] = queue_list
 
     def option_changed(self, widget, name, value):
-        if value in ("m4a", "mp3"):
+        if value in ENCODERS:
             if not widget.get_active():
                 if self.format == value:
                     widget.set_active(True)
                 return
             self.format = value
-            other = "mp3" if value == "m4a" else "m4a"
             for page in ("download", "playlist"):
-                if hasattr(self, f"{page}_{other}"):
-                    getattr(self, f"{page}_{other}").set_active(False)
+                for other in ENCODERS:
+                    if other != value and hasattr(self, f"{page}_{other}"):
+                        getattr(self, f"{page}_{other}").set_active(False)
                 if hasattr(self, f"{page}_{value}") and not getattr(self, f"{page}_{value}").get_active():
                     getattr(self, f"{page}_{value}").set_active(True)
         else:
@@ -280,7 +287,8 @@ class DownloaderApp(Adw.Application):
             self.status.set_label("Enter a valid YouTube URL.")
             return
         self.navigate(name)
-        options = {"cover": self.cover, "metadata": self.metadata, "high_quality": self.downloader.settings.get("high_quality", False), "organize_files": self.downloader.settings.get("organize_files", True)}
+        quality = ("128", "192", "256", "320", "best")[getattr(self, f"{name}_quality").get_selected()]
+        options = {"cover": self.cover, "metadata": self.metadata, "quality": quality, "organize_files": self.downloader.settings.get("organize_files", True)}
         self.queue.add(url, fmt or self.format, options, name == "playlist")
         self.status.set_label("Added to download queue.")
         self.refresh_queue()

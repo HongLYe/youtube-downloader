@@ -14,6 +14,7 @@ import yt_dlp
 
 from utils import format_duration, format_file_size, format_speed, setup_authentication
 
+from .audio_formats import ENCODERS, output_extension, validate_audio_options
 from .errors import CircuitOpenError, InvalidFormatError, InvalidURLError, classify_ytdlp_error
 from .storage import JsonStore
 from .validators import (
@@ -27,7 +28,7 @@ from .validators import (
 logger = logging.getLogger(__name__)
 
 MIX_DOWNLOAD_LIMIT = 50
-SUPPORTED_FORMATS = {"m4a", "mp3"}
+SUPPORTED_FORMATS = set(ENCODERS)
 _UNSAFE_FILENAME_CHARS = re.compile(r'[<>:"/\\|?*]')
 
 
@@ -196,7 +197,7 @@ class YouTubeAudioDownloader:
             "postprocessors": [{
                 "key": "FFmpegExtractAudio",
                 "preferredcodec": format,
-                "preferredquality": "256" if options.get("high_quality", False) else "192",
+                "preferredquality": {"best": "0"}.get(options.get("quality"), options.get("quality", "256" if options.get("high_quality", False) else "192")),
             }],
         }
         def cancellation_hook(data):
@@ -209,7 +210,7 @@ class YouTubeAudioDownloader:
             ydl_options["ignoreerrors"] = True
         if options.get("metadata", True):
             ydl_options["postprocessors"].append({"key": "FFmpegMetadata"})
-        if options.get("cover", True):
+        if options.get("cover", True) and format in {"m4a", "mp3"}:
             ydl_options["writethumbnail"] = True
             ydl_options["postprocessors"].extend([
                 {"key": "FFmpegThumbnailsConvertor", "format": "jpg", "when": "before_dl"},
@@ -354,6 +355,10 @@ class YouTubeAudioDownloader:
         if playlist is True or (playlist is None and is_playlist_url(url)):
             return self.download_playlist(url, format, options)
 
+        audio_error = validate_audio_options(format, options.get("quality", "256" if options.get("high_quality", False) else "192"))
+        if audio_error:
+            return {"success": False, "error": audio_error}
+
         request_id = uuid.uuid4().hex[:8]
         try:
             self._check_circuit_breaker("download_audio")
@@ -378,11 +383,11 @@ class YouTubeAudioDownloader:
                 result = ydl.extract_info(url, download=True)
                 self._check_cancel(options)
                 actual_file = ydl.prepare_filename(result)
-                actual_file = os.path.splitext(actual_file)[0] + f".{format}"
+                actual_file = os.path.splitext(actual_file)[0] + f".{output_extension(format)}"
 
             if not os.path.exists(actual_file):
                 video_id = result.get("id", "")
-                fallback = os.path.join(self.song_dir, f"{video_id}.{format}")
+                fallback = os.path.join(self.song_dir, f"{video_id}.{output_extension(format)}")
                 if os.path.exists(fallback):
                     actual_file = fallback
 
@@ -419,6 +424,9 @@ class YouTubeAudioDownloader:
             error = InvalidFormatError(format)
             return {"success": False, "error": "Unsupported audio format", "error_code": error.code}
         options = options or {}
+        error_message = validate_audio_options(format, options.get("quality", "256" if options.get("high_quality", False) else "192"))
+        if error_message:
+            return {"success": False, "error": error_message}
         playlist_url = normalize_playlist_url(url)
         request_id = uuid.uuid4().hex[:8]
 
@@ -477,12 +485,12 @@ class YouTubeAudioDownloader:
                         duration_str = self._format_playlist_duration(video_duration)
 
                         safe_video_title = _safe_filename(video_title, 100)
-                        expected_filename = f"{safe_video_title}_{video_id}.{format}"
+                        expected_filename = f"{safe_video_title}_{video_id}.{output_extension(format)}"
                         actual_file = os.path.join(playlist_folder, expected_filename)
 
                         if not os.path.exists(actual_file) and video_id:
                             for f in os.listdir(playlist_folder):
-                                if video_id in f and f.endswith(f".{format}"):
+                                if video_id in f and f.endswith(f".{output_extension(format)}"):
                                     actual_file = os.path.join(playlist_folder, f)
                                     break
 
@@ -598,7 +606,7 @@ class YouTubeAudioDownloader:
         try:
             clean_title = _safe_filename(video_title, 150)
             for filename in os.listdir(self.song_dir):
-                if filename.endswith(f".{format}") and (
+                if filename.endswith(f".{output_extension(format)}") and (
                     clean_title in filename or video_title in filename
                 ):
                     return os.path.join(self.song_dir, filename)
