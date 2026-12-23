@@ -1,9 +1,9 @@
 """Regression tests for paths opened from the native UI."""
 import ast
 import os
-from pathlib import Path
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import Mock
 
 
@@ -65,6 +65,20 @@ class HistoryPathSecurityTests(unittest.TestCase):
             self.skipTest("symlinks unavailable")
         self.open_path(self.app, str(link))
         self.opener.assert_not_called()
+
+    def test_symlink_inside_folder_opens_resolved_target(self):
+        link = self.root / "link.mp3"
+        try:
+            link.symlink_to(self.file)
+        except (OSError, NotImplementedError):
+            self.skipTest("symlinks unavailable")
+        self.open_path(self.app, str(link), True)
+        self.opener.assert_called_once_with(str(self.file.resolve()), reveal=True)
+
+    def test_open_failure_is_reported(self):
+        self.opener.return_value = {"success": False, "error": "opener failed"}
+        self.open_path(self.app, str(self.file))
+        self.app.status.set_label.assert_called_once_with("Could not open: opener failed")
 
     def test_missing_and_invalid_paths_are_blocked(self):
         for path in (str(self.root / "missing"), "", None, "bad\0path"):
