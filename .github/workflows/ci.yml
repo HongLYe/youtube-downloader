@@ -102,3 +102,29 @@ jobs:
       - uses: softprops/action-gh-release@v1
         with:
           files: release/*.tar.gz
+
+  tagged-release:
+    name: Publish tagged release
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: [dependency-audit, quality, build-linux]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Validate tag against project version
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: python -m utils.release_version "$RELEASE_TAG"
+      - uses: actions/download-artifact@v4
+        with:
+          name: YouTubeAudioDownloader-linux
+          path: release
+      - name: Create release with generated notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: gh release create "$RELEASE_TAG" release/*.tar.gz --verify-tag --generate-notes
