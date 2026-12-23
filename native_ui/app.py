@@ -479,9 +479,16 @@ class DownloaderApp(Adw.Application):
         info.append(label("All downloaded audio files are saved to this folder. You can change the location at any time.", "muted", True))
 
     def choose_folder(self, _button):
+        if self.queue.has_pending_jobs():
+            self.status.set_label("Wait for queued downloads to finish before changing the folder.")
+            return
         dialog = Gtk.FileChooserNative(title="Choose download folder", transient_for=self.window, action=Gtk.FileChooserAction.SELECT_FOLDER, accept_label="Select", cancel_label="Cancel")
         def response(chooser, result):
             if result == Gtk.ResponseType.ACCEPT:
+                if self.queue.has_pending_jobs():
+                    self.status.set_label("Wait for queued downloads to finish before changing the folder.")
+                    chooser.destroy()
+                    return
                 selected = chooser.get_file()
                 path = selected.get_path() if selected else None
                 if path:
