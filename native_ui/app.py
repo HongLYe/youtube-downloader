@@ -3,9 +3,10 @@ import os
 from concurrent.futures import ThreadPoolExecutor
 
 import gi
+
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, Gdk, Gio, GLib, Gtk, Pango
+from gi.repository import Adw, Gdk, GLib, Gtk, Pango
 
 from core import YouTubeAudioDownloader
 from core.validators import is_valid_youtube_url
@@ -289,9 +290,8 @@ class DownloaderApp(Adw.Application):
     def poll_progress(self, name):
         if not self.busy:
             return False
-        latest = None
-        for latest in self.downloader.process_progress_queue():
-            pass
+        messages = list(self.downloader.process_progress_queue())
+        latest = messages[-1] if messages else None
         if latest:
             _, bar, text = self.progress_widgets[name]
             fraction = max(0, min(1, latest["percent"] / 100))

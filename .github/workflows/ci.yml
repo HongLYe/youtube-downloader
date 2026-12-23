@@ -1,0 +1,77 @@
+name: CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    name: Tests and lint
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install FFmpeg
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - name: Install project and development dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt -r requirements-build.txt
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -v
+      - name: Run Ruff
+        run: ruff check .
+
+  build-linux:
+    name: Build Linux package
+    runs-on: ubuntu-24.04
+    needs: quality
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install GTK and FFmpeg runtime libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg python3-gi gir1.2-gtk-4.0 gir1.2-adw-1
+      - name: Install project and build dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt -r requirements-build.txt
+      - name: Build package
+        env:
+          PYTHONPATH: /usr/lib/python3/dist-packages
+        run: python build.py --all
+      - uses: actions/upload-artifact@v4
+        with:
+          name: YouTubeAudioDownloader-linux
+          path: release/*.tar.gz
+          retention-days: 30
+
+  release:
+    name: Attach Linux package to release
+    if: github.event_name == 'release'
+    needs: build-linux
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: YouTubeAudioDownloader-linux
+          path: release
+      - uses: softprops/action-gh-release@v1
+        with:
+          files: release/*.tar.gz

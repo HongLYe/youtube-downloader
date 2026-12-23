@@ -1,7 +1,6 @@
 """URL validation and playlist URL manipulation functions."""
 import re
-from urllib.parse import urlparse, parse_qs
-
+from urllib.parse import parse_qs, urlparse
 
 # Precompiled regex patterns for performance
 _PLAYLIST_ID_RE = re.compile(r'[?&]list=([A-Za-z0-9_-]+)')
@@ -10,7 +9,7 @@ _PLAYLIST_PAGE_RE = re.compile(
 )
 _VIDEO_URL_RE = re.compile(
     r'(https?:\/\/)?(www\.)?'
-    r'(youtube|youtu|youtube-nocookie)\.(com|be)/'
+    r'(youtube|youtu|youtube-nocookie|music\.youtube)\.(com|be)/'
     r'(watch\?v=|embed/|v/|.+\?v=)?([^&=%\?]{11})'
 )
 

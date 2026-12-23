@@ -1,9 +1,11 @@
 """Start the native Linux desktop application."""
+import logging
 import shutil
 import sys
 
 
 def main():
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     if not shutil.which("ffmpeg"):
         print("FFmpeg is required. Install it and ensure it is on PATH.", file=sys.stderr)
         return 1

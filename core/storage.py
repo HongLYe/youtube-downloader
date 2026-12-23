@@ -1,4 +1,5 @@
 """Persistence for application settings and download history."""
+import contextlib
 import json
 import os
 import tempfile
@@ -14,7 +15,7 @@ class JsonStore:
 
     def _read(self, path, default):
         try:
-            with open(path, "r", encoding="utf-8") as stream:
+            with open(path, encoding="utf-8") as stream:
                 return json.load(stream)
         except FileNotFoundError:
             return default
@@ -42,10 +43,8 @@ class JsonStore:
             return False
         finally:
             if temporary_path and os.path.exists(temporary_path):
-                try:
+                with contextlib.suppress(OSError):
                     os.unlink(temporary_path)
-                except OSError:
-                    pass
 
     def load_settings(self, defaults):
         settings = self._read(self.settings_path, {})

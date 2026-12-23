@@ -4,16 +4,12 @@ Test script for core download functionality in youtube-downloader.
 This script tests the core download experience enhancements.
 """
 
-import os
-import json
-import time
+# Add the project root to the Python path
+import sys
 import tempfile
-import shutil
 from pathlib import Path
 from unittest.mock import patch
 
-# Add the project root to the Python path
-import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from core.downloader import YouTubeAudioDownloader

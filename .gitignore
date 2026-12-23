@@ -25,6 +25,7 @@ Thumbs.db
 # Build artifacts
 dist/
 build/
+release/
 target/
 settings.json
 download_history.json

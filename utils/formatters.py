@@ -18,10 +18,12 @@ def format_file_size(size_bytes):
 
 def format_speed(speed):
     """Convert bytes/s to human-readable speed string."""
-    if speed is None or speed < 0:
-        return "-- KB/s"
     try:
+        if speed is None:
+            return "-- KB/s"
         speed = float(speed)
+        if speed < 0:
+            return "-- KB/s"
         if speed < 1024:
             return f"{speed:.0f} B/s"
         elif speed < 1024 * 1024:

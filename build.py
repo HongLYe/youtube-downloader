@@ -1,0 +1,150 @@
+#!/usr/bin/env python3
+"""
+Build script for YouTube Audio Downloader.
+Creates standalone executables for distribution.
+"""
+
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+
+def run_command(cmd, cwd=None):
+    """Run a command and return the result."""
+    print(f"Running: {' '.join(cmd) if isinstance(cmd, list) else cmd}")
+    result = subprocess.run(cmd, cwd=cwd, shell=isinstance(cmd, str))
+    if result.returncode != 0:
+        print(f"Command failed with exit code {result.returncode}")
+        return False
+    return True
+
+
+def clean_build_dirs():
+    """Clean previous build directories."""
+    dirs_to_clean = ["build", "dist", "__pycache__"]
+    for dir_name in dirs_to_clean:
+        path = Path(dir_name)
+        if path.exists():
+            print(f"Cleaning {dir_name}...")
+            shutil.rmtree(path)
+
+    # Clean __pycache__ in subdirectories
+    for root, dirs, _files in os.walk("."):
+        for dir_name in dirs:
+            if dir_name == "__pycache__":
+                full_path = Path(root) / dir_name
+                print(f"Cleaning {full_path}...")
+                shutil.rmtree(full_path)
+
+
+def build_executable():
+    """Build the Linux GTK application using PyInstaller."""
+    if not sys.platform.startswith("linux"):
+        print("This GTK desktop build currently targets Linux only.")
+        return False
+
+    spec_file = "youtube_downloader.spec"
+
+    if not Path(spec_file).exists():
+        print(f"Spec file {spec_file} not found!")
+        return False
+
+    cmd = [
+        sys.executable, "-m", "PyInstaller",
+        "--clean",
+        "--noconfirm",
+        spec_file
+    ]
+
+    return run_command(cmd)
+
+
+def create_release_package():
+    """Create a Linux release archive with the executable and required docs."""
+    if not sys.platform.startswith("linux"):
+        print("Release packaging currently targets Linux only.")
+        return False
+
+    arch = os.uname().machine.lower()
+    exe_name = "YouTubeAudioDownloader"
+    package_name = f"YouTubeAudioDownloader-linux-{arch}"
+
+    dist_dir = Path("dist")
+    if not dist_dir.exists():
+        print("Dist directory not found. Build first.")
+        return False
+
+    exe_path = dist_dir / exe_name
+    if not exe_path.exists():
+        print(f"Executable not found at {exe_path}")
+        return False
+
+    # Create release directory
+    release_dir = Path("release") / package_name
+    if release_dir.exists():
+        shutil.rmtree(release_dir)
+    release_dir.mkdir(parents=True)
+
+    # Copy executable
+    if exe_path.is_dir():
+        shutil.copytree(exe_path, release_dir / exe_name)
+    else:
+        shutil.copy2(exe_path, release_dir / exe_name)
+
+    # Copy README
+    if Path("README.md").exists():
+        shutil.copy2("README.md", release_dir / "README.md")
+
+    # Copy LICENSE
+    if Path("LICENSE").exists():
+        shutil.copy2("LICENSE", release_dir / "LICENSE")
+
+    # Create archive
+    archive_name = f"{package_name}.tar.gz"
+    archive_path = Path("release") / archive_name
+    cmd = ["tar", "-czf", str(archive_path), "-C", str(release_dir.parent), release_dir.name]
+
+    if run_command(cmd):
+        print(f"Release package created: {archive_path}")
+        return True
+
+    return False
+
+
+def main():
+    """Main build function."""
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Build YouTube Audio Downloader")
+    parser.add_argument("--clean", action="store_true", help="Clean build directories before building")
+    parser.add_argument("--package", action="store_true", help="Create release package after building")
+    parser.add_argument("--all", action="store_true", help="Clean, build, and package")
+
+    args = parser.parse_args()
+
+    if args.all:
+        args.clean = True
+        args.package = True
+
+    if args.clean:
+        clean_build_dirs()
+
+    print("Building YouTube Audio Downloader...")
+    if not build_executable():
+        print("Build failed!")
+        sys.exit(1)
+
+    print("Build successful!")
+
+    if args.package:
+        print("Creating release package...")
+        if not create_release_package():
+            print("Package creation failed!")
+            sys.exit(1)
+        print("Release package created successfully!")
+
+
+if __name__ == "__main__":
+    main()

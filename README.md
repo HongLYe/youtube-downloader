@@ -15,7 +15,7 @@ Run from the project directory:
 python main.py
 ```
 
-For the project layout, development setup, and tests, see the [developer guide](docs/DEVELOPER_GUIDE.md).
+For the project layout, development setup, and tests, see the [developer guide](docs/DEVELOPER_GUIDE.md). See the [Linux distribution guide](DISTRIBUTION.md) for package instructions.
 
 The GTK interface is Linux-first; this version does not yet provide Windows or macOS packaging. Preferences and download history are stored in the per-user configuration directory (`$XDG_CONFIG_HOME/youtube-audio-downloader`, or `~/.config/youtube-audio-downloader`). Existing project-local settings and history are copied there on first launch.
 

@@ -1,14 +1,29 @@
 """Core YouTube audio downloader logic (UI-independent)."""
+import contextlib
+import logging
 import os
 import queue
 import re
 import shutil
+import time
+import uuid
 from datetime import datetime
+
 import yt_dlp
 
-from utils import setup_authentication, format_file_size, format_duration, format_speed
-from .validators import is_valid_youtube_url, is_playlist_url, clean_url, extract_playlist_id, normalize_playlist_url
+from utils import format_duration, format_file_size, format_speed, setup_authentication
+
+from .errors import CircuitOpenError, InvalidFormatError, InvalidURLError, classify_ytdlp_error
 from .storage import JsonStore
+from .validators import (
+    clean_url,
+    extract_playlist_id,
+    is_playlist_url,
+    is_valid_youtube_url,
+    normalize_playlist_url,
+)
+
+logger = logging.getLogger(__name__)
 
 MIX_DOWNLOAD_LIMIT = 50
 SUPPORTED_FORMATS = {"m4a", "mp3"}
@@ -43,27 +58,32 @@ class YouTubeAudioDownloader:
                         shutil.copy2(old_path, new_path)
                     except OSError:
                         pass
-        
+
         # 1. Set the default path first (needed as a fallback for load_settings)
         self.song_dir = os.path.join(output_dir, "songs")
-        
+
         # 2. Load settings to check if the user has a custom folder saved
         self.settings = self.load_settings()
-        
+
         # 3. Override with the custom folder if it exists in settings
         custom_folder = self.settings.get("download_folder")
         if custom_folder:
             self.song_dir = custom_folder
-        
+
         # 4. FINALLY, create the directory.
         # This prevents creating the default 'downloads/songs' if a custom one is set!
         os.makedirs(self.song_dir, exist_ok=True)
-        
+
         self.download_history = self.load_download_history()
         self.progress_queue = queue.Queue()
         self.video_info_cache = {}
         self.last_error = None
-        
+        self._failure_count = 0
+        self._last_failure_time = None
+        self._circuit_open = False
+        self._circuit_threshold = 5
+        self._circuit_reset_timeout = 30.0
+
     # ===========================================================================
     # Settings & History Management
     # ===========================================================================
@@ -128,6 +148,28 @@ class YouTubeAudioDownloader:
         if self.download_history:
             return self.download_history[0].get("timestamp", "Unknown")
         return "Never"
+
+    def _check_circuit_breaker(self, operation):
+        """Reject work briefly after repeated upstream failures."""
+        if not self._circuit_open:
+            return
+        if self._last_failure_time and time.monotonic() - self._last_failure_time >= self._circuit_reset_timeout:
+            self._circuit_open = False
+            self._failure_count = 0
+            logger.info("Circuit breaker reset", extra={"operation": operation})
+            return
+        raise CircuitOpenError(operation, retry_after=int(self._circuit_reset_timeout))
+
+    def _record_success(self):
+        self._failure_count = 0
+        self._circuit_open = False
+
+    def _record_failure(self, operation):
+        self._failure_count += 1
+        self._last_failure_time = time.monotonic()
+        if self._failure_count >= self._circuit_threshold:
+            self._circuit_open = True
+            logger.warning("Circuit breaker opened", extra={"operation": operation})
 
     def _build_download_options(self, output_template, format, options, *, playlist=False):
         """Build yt-dlp settings shared by single-video and playlist downloads."""
@@ -197,10 +239,8 @@ class YouTubeAudioDownloader:
 
             upload_date = info.get("upload_date", "")
             if upload_date:
-                try:
+                with contextlib.suppress(Exception):
                     upload_date = datetime.strptime(upload_date, "%Y%m%d").strftime("%Y-%m-%d")
-                except Exception:
-                    pass
 
             description = info.get("description", "")
             if description:
@@ -223,7 +263,10 @@ class YouTubeAudioDownloader:
             return result
         except Exception as e:
             self.last_error = str(e)
-            return {"success": False, "error": str(e)}
+            typed_error = classify_ytdlp_error(e)
+            logger.warning("Could not load video information", extra={"url": url, "error_code": typed_error.code,
+                                                                      "error": str(e)})
+            return {"success": False, "error": str(typed_error), "error_code": typed_error.code}
 
     def get_playlist_info(self, url):
         """Get playlist metadata without extracting every video's details."""
@@ -267,7 +310,11 @@ class YouTubeAudioDownloader:
                 },
             }
         except Exception as e:
-            return {"success": False, "error": str(e)}
+            typed_error = classify_ytdlp_error(e)
+            logger.warning("Could not load playlist information", extra={"url": playlist_url,
+                                                                          "error_code": typed_error.code,
+                                                                          "error": str(e)})
+            return {"success": False, "error": str(typed_error), "error_code": typed_error.code}
 
     # ===========================================================================
     # Core Download (Single Song)
@@ -275,9 +322,11 @@ class YouTubeAudioDownloader:
     def download_audio(self, url, format="m4a", options=None, playlist=None):
         url = clean_url(url)
         if not is_valid_youtube_url(url):
-            return {"success": False, "error": "Invalid YouTube URL"}
+            error = InvalidURLError(url)
+            return {"success": False, "error": "Invalid YouTube URL", "error_code": error.code}
         if format not in SUPPORTED_FORMATS:
-            return {"success": False, "error": "Unsupported audio format"}
+            error = InvalidFormatError(format)
+            return {"success": False, "error": "Unsupported audio format", "error_code": error.code}
 
         options = options or {}
         self.last_error = None
@@ -288,9 +337,17 @@ class YouTubeAudioDownloader:
         if playlist is True or (playlist is None and is_playlist_url(url)):
             return self.download_playlist(url, format, options)
 
+        request_id = uuid.uuid4().hex[:8]
+        try:
+            self._check_circuit_breaker("download_audio")
+        except CircuitOpenError as error:
+            return {"success": False, "error": error.message, "error_code": error.code,
+                    "retry_after": error.retry_after, "request_id": request_id}
+
         try:
             video_info = self.get_video_info(url, playlist=False)
             if not video_info["success"]:
+                self._record_failure("download_audio")
                 return video_info
 
             video_title = video_info["data"]["title"]
@@ -320,25 +377,40 @@ class YouTubeAudioDownloader:
                 "url": url,
             }
             self.add_to_history(download_data)
+            self._record_success()
 
             return {"success": True, "data": download_data}
         except Exception as e:
             self.last_error = str(e)
-            return {"success": False, "error": str(e)}
+            self._record_failure("download_audio")
+            typed_error = classify_ytdlp_error(e, request_id=request_id)
+            logger.error("Audio download failed", extra={"request_id": request_id,
+                                                          "error_code": typed_error.code, "error": str(e)})
+            return {"success": False, "error": str(typed_error), "error_code": typed_error.code,
+                    "request_id": request_id}
 
     # ===========================================================================
     # Playlist Download
     # ===========================================================================
     def download_playlist(self, url, format="m4a", options=None):
         if format not in SUPPORTED_FORMATS:
-            return {"success": False, "error": "Unsupported audio format"}
+            error = InvalidFormatError(format)
+            return {"success": False, "error": "Unsupported audio format", "error_code": error.code}
         options = options or {}
         playlist_url = normalize_playlist_url(url)
+        request_id = uuid.uuid4().hex[:8]
+
+        try:
+            self._check_circuit_breaker("download_playlist")
+        except CircuitOpenError as error:
+            return {"success": False, "error": error.message, "error_code": error.code,
+                    "retry_after": error.retry_after, "request_id": request_id}
 
         try:
             self.progress_queue.put(("progress", 0, "Loading playlist…", "Fetching playlist information before download."))
             playlist_info = self.get_playlist_info(playlist_url)
             if not playlist_info["success"]:
+                self._record_failure("download_playlist")
                 return playlist_info
 
             playlist_title = playlist_info["data"]["title"]
@@ -348,7 +420,8 @@ class YouTubeAudioDownloader:
             playlist_folder = os.path.join(self.song_dir, safe_title) if options.get("organize_files", True) else self.song_dir
             os.makedirs(playlist_folder, exist_ok=True)
 
-            print(f"Downloading playlist '{playlist_title}' with {video_count} videos...")
+            logger.info("Starting playlist download", extra={"playlist": playlist_title, "video_count": video_count,
+                                                              "request_id": request_id})
 
             ydl_opts = self._build_download_options(
                 os.path.join(playlist_folder, "%(title)s_%(id)s.%(ext)s"),
@@ -405,14 +478,22 @@ class YouTubeAudioDownloader:
                             downloaded_count += 1
 
                 except Exception as e:
-                    print(f"Error downloading playlist: {e}")
-                    return {"success": False, "error": str(e)}
+                    self._record_failure("download_playlist")
+                    typed_error = classify_ytdlp_error(e, request_id=request_id)
+                    logger.error("Playlist download failed", extra={"request_id": request_id,
+                                                                     "error_code": typed_error.code,
+                                                                     "error": str(e)})
+                    return {"success": False, "error": str(typed_error), "error_code": typed_error.code,
+                            "request_id": request_id}
 
             if downloaded_count == 0:
+                self._record_failure("download_playlist")
                 return {
                     "success": False,
                     "error": "No videos could be downloaded from this playlist.",
                 }
+
+            self._record_success()
 
             return {
                 "success": True,
@@ -431,7 +512,13 @@ class YouTubeAudioDownloader:
                 "message": f"Downloaded {downloaded_count}/{video_count} videos to {playlist_folder}"
             }
         except Exception as e:
-            return {"success": False, "error": str(e)}
+            self._record_failure("download_playlist")
+            typed_error = classify_ytdlp_error(e, request_id=request_id)
+            logger.error("Playlist download failed", extra={"request_id": request_id,
+                                                             "error_code": typed_error.code,
+                                                             "error": str(e)})
+            return {"success": False, "error": str(typed_error), "error_code": typed_error.code,
+                    "request_id": request_id}
 
     # ===========================================================================
     # Progress Hook (callable, no self.window dependency)
@@ -482,9 +569,10 @@ class YouTubeAudioDownloader:
         try:
             clean_title = _safe_filename(video_title, 150)
             for filename in os.listdir(self.song_dir):
-                if filename.endswith(f".{format}"):
-                    if clean_title in filename or video_title in filename:
-                        return os.path.join(self.song_dir, filename)
+                if filename.endswith(f".{format}") and (
+                    clean_title in filename or video_title in filename
+                ):
+                    return os.path.join(self.song_dir, filename)
             return None
         except Exception:
             return None

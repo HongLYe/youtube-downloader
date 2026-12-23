@@ -21,6 +21,36 @@ class DownloadRoutingTests(unittest.TestCase):
         result = self.downloader.download_audio('https://youtube.com/watch?v=VuREnzyIxns', format='../unexpected')
         self.assertFalse(result['success'])
         self.assertEqual(result['error'], 'Unsupported audio format')
+        self.assertEqual(result['error_code'], 'VALIDATION_ERROR')
+
+    def test_circuit_breaker_returns_structured_retry_information(self):
+        for _ in range(self.downloader._circuit_threshold):
+            self.downloader._record_failure('download_audio')
+
+        result = self.downloader.download_audio('https://youtube.com/watch?v=VuREnzyIxns')
+
+        self.assertFalse(result['success'])
+        self.assertEqual(result['error_code'], 'SERVICE_UNAVAILABLE')
+        self.assertGreater(result['retry_after'], 0)
+
+    def test_circuit_breaker_resets_after_cooldown(self):
+        self.downloader._circuit_open = True
+        self.downloader._failure_count = self.downloader._circuit_threshold
+        self.downloader._last_failure_time = 10.0
+
+        with patch('core.downloader.time.monotonic', return_value=41.0):
+            self.downloader._check_circuit_breaker('download_audio')
+
+        self.assertFalse(self.downloader._circuit_open)
+        self.assertEqual(self.downloader._failure_count, 0)
+
+    def test_ytdlp_video_failure_is_classified(self):
+        with patch('core.downloader.yt_dlp.YoutubeDL') as factory, patch('core.downloader.setup_authentication'):
+            factory.return_value.__enter__.return_value.extract_info.side_effect = RuntimeError('Video unavailable')
+            result = self.downloader.get_video_info('https://youtube.com/watch?v=VuREnzyIxns')
+
+        self.assertFalse(result['success'])
+        self.assertEqual(result['error_code'], 'NOT_FOUND')
 
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -119,9 +149,10 @@ class DownloadRoutingTests(unittest.TestCase):
         info.assert_called_once()
 
     def test_ctrl_c_exits_without_traceback(self):
-        import main
         import sys
         from types import ModuleType
+
+        import main
         app_module = ModuleType('native_ui.app')
         app_module.DownloaderApp = lambda: type('App', (), {'run': lambda self, args: (_ for _ in ()).throw(KeyboardInterrupt())})()
         with patch('shutil.which', return_value='/usr/bin/ffmpeg'), patch.dict(sys.modules, {'native_ui.app': app_module}):
