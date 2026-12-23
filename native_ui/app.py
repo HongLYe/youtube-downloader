@@ -1,5 +1,6 @@
 """GTK 4 interface; network and conversion work never runs on the UI thread."""
 import os
+import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
@@ -10,6 +11,13 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, GLib, Gtk, Pango
 
 from core import YouTubeAudioDownloader
+from core.updates import (
+    RELEASES_URL,
+    current_version,
+    fetch_latest_tag,
+    latest_stable_version,
+    should_check_for_updates,
+)
 from core.validators import is_valid_youtube_url
 from utils.platform import open_file
 
@@ -118,9 +126,41 @@ class DownloaderApp(Adw.Application):
         self.make_about_page()
         self.status = label("Ready", "statusbar")
         self.root.append(self.status)
+        self.update_link = Gtk.LinkButton(uri=RELEASES_URL, label="A new version is available — view release")
+        self.update_link.set_visible(False)
+        self.root.append(self.update_link)
         self.navigate("download")
         self.update_dark_class()
         self.window.present()
+        self.check_for_updates()
+
+    def check_for_updates(self):
+        settings = self.downloader.settings
+        enabled = settings.get("check_updates", True)
+        if enabled:
+            self.show_update(settings.get("latest_release_tag"))
+        now = time.time()
+        if not should_check_for_updates(enabled, settings.get("last_update_check"), now):
+            return
+        if not self.downloader.save_settings({"last_update_check": now}):
+            return
+        def run():
+            tag = fetch_latest_tag()
+            if not self.closing and tag:
+                GLib.idle_add(self.update_check_finished, tag)
+        self.workers.submit(run)
+
+    def update_check_finished(self, tag):
+        if not self.closing and self.downloader.settings.get("check_updates", True):
+            self.downloader.save_settings({"latest_release_tag": tag})
+            self.show_update(tag)
+        return False
+
+    def show_update(self, tag):
+        newer = latest_stable_version(current_version(), tag) if isinstance(tag, str) else None
+        self.update_link.set_visible(bool(newer))
+        if newer:
+            self.update_link.set_label(f"Version {newer} is available — view release")
 
     def apply_theme(self, theme):
         style = {"dark": Adw.ColorScheme.FORCE_DARK, "light": Adw.ColorScheme.FORCE_LIGHT}.get(theme, Adw.ColorScheme.DEFAULT)
@@ -399,6 +439,15 @@ class DownloaderApp(Adw.Application):
             switch.connect("notify::active", self.save_switch, key)
             row.append(switch)
             card.append(row)
+        card = self.card(page, "Updates")
+        row = box(False, 12)
+        text = label("Check GitHub for updates on startup (at most once a day)", wrap=True)
+        text.set_hexpand(True)
+        row.append(text)
+        switch = Gtk.Switch(active=self.downloader.settings.get("check_updates", True), valign=Gtk.Align.CENTER)
+        switch.connect("notify::active", self.save_switch, "check_updates")
+        row.append(switch)
+        card.append(row)
 
     def save_switch(self, switch, _param, key):
         active = switch.get_active()
@@ -407,6 +456,11 @@ class DownloaderApp(Adw.Application):
         option = {"download_cover": "cover", "add_metadata": "metadata"}.get(key)
         if option:
             getattr(self, "download_" + option).set_active(active)
+        if key == "check_updates":
+            if active:
+                self.check_for_updates()
+            else:
+                self.update_link.set_visible(False)
 
     def set_theme(self, theme):
         self.apply_theme(theme)
@@ -454,3 +508,4 @@ class DownloaderApp(Adw.Application):
         card = self.card(page, "YouTube Audio Downloader")
         card.append(label("Extract high-quality audio from YouTube videos and playlists in M4A or MP3 format, with cover art and metadata.", "muted", True))
         card.append(label("Native desktop edition", "card-title"))
+        card.append(label("Version " + current_version(), "muted"))

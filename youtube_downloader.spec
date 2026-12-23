@@ -19,7 +19,7 @@ a = Analysis(
     [str(project_root / "main.py")],
     pathex=[str(project_root)],
     binaries=[],
-    datas=[(str(project_root / "native_ui" / "style.css"), "native_ui")],
+    datas=[(str(project_root / "native_ui" / "style.css"), "native_ui"), (str(project_root / "pyproject.toml"), ".")],
     hiddenimports=hiddenimports,
     hookspath=[],
     hooksconfig={},
