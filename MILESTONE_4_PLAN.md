@@ -1,56 +1,20 @@
-# Milestone 4 - Quality Testing and Distribution
+# Milestone 4: quality and Linux distribution
 
-## Overview
-This milestone focuses on comprehensive quality testing and preparing the application for distribution across platforms.
+## Scope
 
-## Objectives
+Milestone 4 follows the native GTK 4/libadwaita application. The earlier PyWebView plan and Windows/macOS packaging targets no longer match the current app.
 
-### 1. Quality Testing
-- [ ] Add comprehensive unit tests for core functionality
-- [ ] Add integration tests for download flow
-- [ ] Add edge case tests (network errors, invalid URLs, large files, etc.)
-- [ ] Add performance benchmarks
-- [ ] Test with various YouTube URL formats (video, playlist, shorts, music)
+## Completed in this PR
 
-### 2. Distribution / Packaging
-- [ ] Add PyInstaller for creating standalone executables
-- [ ] Create build scripts for Windows, macOS, and Linux
-- [ ] Create platform-specific installers (NSIS for Windows, DMG for macOS, AppImage for Linux)
-- [ ] Add version management and release automation
-- [ ] Create distribution documentation
+- Added focused tests for downloader routing, state storage, typed error classification, and circuit-breaker behavior.
+- Added typed errors while preserving the GTK UI's existing `{success, error}` result shape.
+- Added structured logging and a small circuit breaker for repeated yt-dlp failures.
+- Added Ruff, mypy, pytest, and PyInstaller development dependencies and Ruff configuration.
+- Added GitHub Actions checks and a Linux-only PyInstaller package job.
+- Added Linux build and runtime notes in [DISTRIBUTION.md](DISTRIBUTION.md).
 
-### 3. Code Quality
-- [ ] Add type hints where missing
-- [ ] Add linting configuration (ruff, mypy)
-- [ ] Add pre-commit hooks
-- [ ] Add CI/CD pipeline configuration (GitHub Actions)
+## Remaining verification
 
-## Implementation Plan
-
-### Phase 1: Quality Testing (Week 1)
-1. Extend `test_core_download.py` with more comprehensive tests
-2. Add new test files for edge cases
-3. Add integration tests for the full download flow
-
-### Phase 2: Distribution Packaging (Week 2)
-1. Add PyInstaller configuration
-2. Create build scripts for each platform
-3. Test executable creation on current platform
-
-### Phase 3: CI/CD and Release (Week 3)
-1. Add GitHub Actions workflow
-2. Add release automation
-3. Create distribution documentation
-
-## Dependencies
-- pyinstaller
-- pytest (for better testing)
-- pytest-asyncio (for async tests)
-- ruff (linting)
-- mypy (type checking)
-
-## Success Metrics
-- 90%+ test coverage for core functionality
-- Executable builds successfully on all target platforms
-- CI/CD pipeline passes on every commit
-- Release process is automated
+- Confirm the PyInstaller package launches on a clean Linux system with GTK 4, libadwaita, and FFmpeg installed.
+- Verify download flows against YouTube and validate the packaged install path.
+- Windows and macOS support require a future UI platform decision.

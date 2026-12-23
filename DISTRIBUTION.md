@@ -1,127 +1,34 @@
-# Distribution Guide
+# Linux distribution guide
 
-## Building Executables
+The current desktop app uses GTK 4, libadwaita, and PyGObject. Windows and macOS packaging are not supported by this GTK build.
 
-### Prerequisites
+## Build prerequisites
 
-- Python 3.10+
-- FFmpeg (required for audio conversion)
-- PyInstaller (`pip install pyinstaller`)
-
-### Build Commands
+Install the platform GTK runtime and FFmpeg, then create a Python environment that can access the system PyGObject package. On Arch Linux / Omarchy:
 
 ```bash
-# Clean and build
-python build.py --clean
-
-# Clean, build, and create release package
-python build.py --all
-
-# Or manually with PyInstaller
-pyinstaller --clean --noconfirm youtube_downloader.spec
+sudo pacman -S gtk4 libadwaita python-gobject ffmpeg
+/usr/bin/python -m venv --system-site-packages .venv
+.venv/bin/python -m pip install -r requirements.txt -r requirements-build.txt
 ```
 
-### Platform-Specific Notes
+On Ubuntu, install `python3-gi`, `gir1.2-gtk-4.0`, `gir1.2-adw-1`, and `ffmpeg`, then use a virtual environment with system site packages.
 
-#### Linux
-**Build dependencies:**
+## Build
+
+From the repository root:
+
 ```bash
-sudo apt-get install ffmpeg upx
+.venv/bin/python build.py --all
 ```
 
-**Runtime dependencies:**
+PyInstaller creates a one-folder application under `dist/` and a `tar.gz` archive under `release/`. The packaged application still needs GTK 4, libadwaita, and FFmpeg installed on the target Linux system.
+
+## Checks
+
 ```bash
-sudo apt-get install libwebkit2gtk-4.1-0 libgtk-3-0 python3-gi python3-gi-cairo gir1.2-webkit2-4.1
+.venv/bin/python -m unittest discover -s tests -v
+.venv/bin/ruff check .
 ```
 
-The executable will be at `dist/YouTubeAudioDownloader`.
-
-#### macOS
-**Build dependencies:**
-```bash
-brew install ffmpeg upx
-```
-
-**Runtime dependencies:** None additional (uses system WebKit).
-
-The app bundle will be at `dist/YouTubeAudioDownloader.app`.
-
-#### Windows
-**Build dependencies:**
-```bash
-choco install ffmpeg upx
-```
-
-**Runtime dependencies:** None additional (uses Edge WebView2).
-
-The executable will be at `dist/YouTubeAudioDownloader.exe`.
-
-### Release Packages
-
-Release packages are created in the `release/` directory:
-- Linux: `YouTubeAudioDownloader-linux-x86_64.tar.gz`
-- macOS: `YouTubeAudioDownloader-macos-arm64.tar.gz` or `YouTubeAudioDownloader-macos-x86_64.tar.gz`
-- Windows: `YouTubeAudioDownloader-windows-amd64.zip`
-
-## CI/CD Pipeline
-
-The GitHub Actions workflow (`.github/workflows/ci.yml`) automatically:
-1. Runs tests on every push/PR
-2. Builds executables for all three platforms on release/main branch
-3. Creates release packages and attaches them to GitHub releases
-
-### Required Secrets
-
-No secrets required for basic builds. For signed releases on macOS/Windows, add:
-- `APPLE_DEVELOPER_ID` - Apple Developer ID for code signing
-- `APPLE_TEAM_ID` - Apple Team ID
-- `WINDOWS_CERTIFICATE` - Base64 encoded code signing certificate
-- `WINDOWS_CERT_PASSWORD` - Certificate password
-
-## Testing the Build
-
-### Quick Test
-```bash
-# Run the test suite
-python test_core_download.py
-
-# Run with pytest
-pytest test_core_download.py -v
-```
-
-### Manual Test
-```bash
-# Run the built executable (Linux)
-./dist/YouTubeAudioDownloader
-```
-
-## Troubleshooting
-
-### "GTK cannot be loaded" / "QT cannot be loaded"
-Install the GTK or Qt dependencies for your platform (see Platform-Specific Notes above).
-
-### "ModuleNotFoundError: No module named 'gi'"
-Install python3-gi and python3-gi-cairo.
-
-### "FFmpeg not found"
-Install FFmpeg and ensure it's in PATH.
-
-### Large executable size
-- Use UPX compression (enabled by default in spec)
-- Review `excludes` list in spec file
-- Consider using `--onefile` for smaller distribution (slower startup)
-
-## Version Management
-
-Update version in:
-1. `pyproject.toml` - `version = "x.y.z"`
-2. `ui/index.html` - `Version x.y.z` in About section
-3. `youtube_downloader.spec` - `CFBundleVersion` and `CFBundleShortVersionString` for macOS
-
-Then create a git tag:
-```bash
-git tag v2.1.0
-git push origin v2.1.0
-```
-
-This will trigger the release workflow.
+GitHub Actions runs these checks and builds the Linux package. The build does not create Windows or macOS releases.

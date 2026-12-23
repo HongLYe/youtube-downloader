@@ -5,12 +5,11 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "youtube-audio-downloader"
 version = "2.1.0"
-description = "A modern YouTube audio downloader with GUI"
+description = "A Linux desktop YouTube audio downloader using GTK 4 and libadwaita"
 readme = "README.md"
 license = {file = "LICENSE"}
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 dependencies = [
-    "pywebview>=4.4.1",
     "yt-dlp>=2024.10.0",
 ]
 
@@ -30,16 +29,16 @@ dev = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/yourusername/youtube-downloader"
-Repository = "https://github.com/yourusername/youtube-downloader"
-Issues = "https://github.com/yourusername/youtube-downloader/issues"
+Homepage = "https://github.com/HongLYe/youtube-downloader"
+Repository = "https://github.com/HongLYe/youtube-downloader"
+Issues = "https://github.com/HongLYe/youtube-downloader/issues"
 
 [project.scripts]
 youtube-downloader = "main:main"
 
 [tool.ruff]
 line-length = 100
-target-version = "py310"
+target-version = "py311"
 [tool.ruff.lint]
 select = [
     "E",   # pycodestyle errors
@@ -59,6 +58,8 @@ ignore = [
 [tool.ruff.lint.per-file-ignores]
 "test_*.py" = ["S101", "T201"]  # Allow assert and print in tests
 "build.py" = ["T201"]  # Build script prints progress to the terminal
+"main.py" = ["T201"]  # The launcher reports startup errors on stderr
+"native_ui/app.py" = ["E402"]  # GTK versions must be registered before repository imports
 
 [tool.ruff.format]
 quote-style = "double"
@@ -66,7 +67,7 @@ indent-style = "space"
 skip-magic-trailing-comma = true
 
 [tool.mypy]
-python_version = "3.10"
+python_version = "3.11"
 warn_return_any = true
 warn_unused_configs = true
 disallow_untyped_defs = false
@@ -78,13 +79,13 @@ module = "yt_dlp.*"
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
-testpaths = ["."]
+testpaths = ["tests"]
 python_files = ["test_*.py"]
 python_functions = ["test_*"]
 addopts = "-v --tb=short"
 
 [tool.coverage.run]
-source = ["core", "api", "utils"]
+source = ["core", "native_ui", "utils"]
 omit = ["test_*.py", "*/__pycache__/*"]
 
 [tool.coverage.report]

@@ -5,7 +5,6 @@ Creates standalone executables for distribution.
 """
 
 import os
-import platform
 import shutil
 import subprocess
 import sys
@@ -41,7 +40,11 @@ def clean_build_dirs():
 
 
 def build_executable():
-    """Build the executable using PyInstaller."""
+    """Build the Linux GTK application using PyInstaller."""
+    if not sys.platform.startswith("linux"):
+        print("This GTK desktop build currently targets Linux only.")
+        return False
+
     spec_file = "youtube_downloader.spec"
 
     if not Path(spec_file).exists():
@@ -59,22 +62,14 @@ def build_executable():
 
 
 def create_release_package():
-    """Create a release package with the executable and necessary files."""
-    system = platform.system().lower()
-    arch = platform.machine().lower()
-
-    if system == "linux":
-        exe_name = "YouTubeAudioDownloader"
-        package_name = f"YouTubeAudioDownloader-linux-{arch}"
-    elif system == "darwin":
-        exe_name = "YouTubeAudioDownloader.app"
-        package_name = f"YouTubeAudioDownloader-macos-{arch}"
-    elif system == "windows":
-        exe_name = "YouTubeAudioDownloader.exe"
-        package_name = f"YouTubeAudioDownloader-windows-{arch}"
-    else:
-        print(f"Unsupported platform: {system}")
+    """Create a Linux release archive with the executable and required docs."""
+    if not sys.platform.startswith("linux"):
+        print("Release packaging currently targets Linux only.")
         return False
+
+    arch = os.uname().machine.lower()
+    exe_name = "YouTubeAudioDownloader"
+    package_name = f"YouTubeAudioDownloader-linux-{arch}"
 
     dist_dir = Path("dist")
     if not dist_dir.exists():
@@ -93,7 +88,7 @@ def create_release_package():
     release_dir.mkdir(parents=True)
 
     # Copy executable
-    if exe_path.is_dir():  # macOS app bundle
+    if exe_path.is_dir():
         shutil.copytree(exe_path, release_dir / exe_name)
     else:
         shutil.copy2(exe_path, release_dir / exe_name)
@@ -107,13 +102,9 @@ def create_release_package():
         shutil.copy2("LICENSE", release_dir / "LICENSE")
 
     # Create archive
-    archive_name = f"{package_name}.tar.gz" if system != "windows" else f"{package_name}.zip"
+    archive_name = f"{package_name}.tar.gz"
     archive_path = Path("release") / archive_name
-
-    if system == "windows":
-        cmd = ["powershell", "Compress-Archive", "-Path", str(release_dir / "*"), "-DestinationPath", str(archive_path), "-Force"]
-    else:
-        cmd = ["tar", "-czf", str(archive_path), "-C", str(release_dir.parent), release_dir.name]
+    cmd = ["tar", "-czf", str(archive_path), "-C", str(release_dir.parent), release_dir.name]
 
     if run_command(cmd):
         print(f"Release package created: {archive_path}")

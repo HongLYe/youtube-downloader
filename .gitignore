@@ -1,64 +1,32 @@
-```
-# Python
+# Python and dependencies
 __pycache__/
-*.pyc
-*.pyo
-*.pyd
-
-# Logs and temp files
-*.log
-*.tmp
-
-# Environment
-.env
-.env.local
-*.env.*
-
-# Editors
-.vscode/
-.idea/
-
-# Dependencies
+*.py[cod]
+.ruff_cache/
 .venv/
 venv/
 node_modules/
 
-# Build artifacts
-dist/
-build/
-target/
+# Logs and temporary files
+*.log
+*.tmp
 
-# OS generated files
+# Environment and credentials
+.env
+.env.local
+*.env.*
+www.youtube.com_cookies.txt
+
+# Editors and operating system files
+.vscode/
+.idea/
 .DS_Store
 Thumbs.db
 
-# Python cache
-__pycache__/
-*.py[cod]
-
-# YouTube cookies
-
-# Python cache
-__pycache__/
-*.py[cod]
-
-# YouTube cookies
-
-# Python cache
-__pycache__/
-*.py[cod]
-
-# YouTube cookies
-
-# Python cache
-__pycache__/
-*.py[cod]
-
-# YouTube cookies
-
-# Python cache
-__pycache__/
-*.py[cod]
-
-# YouTube cookies
-www.youtube.com_cookies.txt
+# Build artifacts
+dist/
+build/
+release/
+target/
+settings.json
+download_history.json
+downloads/
