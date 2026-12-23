@@ -1,4 +1,5 @@
 """API bridge for PyWebView - handles threading and JS communication."""
+import contextlib
 import json
 import logging
 import os
@@ -186,24 +187,18 @@ class Api:
 
     def close_app(self):
         if self.window:
-            try:
+            with contextlib.suppress(Exception):
                 self.window.destroy()
-            except Exception:
-                pass
         return {"success": True}
 
     def minimize_app(self):
         if self.window:
-            try:
+            with contextlib.suppress(Exception):
                 self.window.minimize()
-            except Exception:
-                pass
         return {"success": True}
 
     def toggle_fullscreen(self):
         if self.window:
-            try:
+            with contextlib.suppress(Exception):
                 self.window.toggle_fullscreen()
-            except Exception:
-                pass
         return {"success": True}

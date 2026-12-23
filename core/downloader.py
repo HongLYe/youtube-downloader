@@ -1,38 +1,32 @@
 """Core YouTube audio downloader logic (UI-independent)."""
+import contextlib
 import json
 import logging
 import os
 import queue
 import re
 import uuid
+from collections.abc import Generator
 from datetime import datetime
-from typing import Any, Dict, Generator, List, Optional
+from typing import Any
 
 import yt_dlp
 
-from utils import setup_authentication, format_file_size, format_duration, format_speed
-from .validators import (
-    is_valid_youtube_url,
-    is_playlist_url,
-    clean_url,
-    extract_playlist_id,
-    normalize_playlist_url,
-)
+from utils import format_duration, format_file_size, format_speed, setup_authentication
+
 from .errors import (
-    YTDLError,
-    ValidationError,
-    InvalidURLError,
-    InvalidFormatError,
-    VideoNotFoundError,
-    PlaylistNotFoundError,
-    InternalError,
+    CircuitOpenError,
     FFmpegError,
     FileSystemError,
-    NetworkError,
-    YouTubeUnavailableError,
-    RateLimitError,
-    CookieError,
+    InternalError,
+    InvalidURLError,
     classify_ytdlp_error,
+)
+from .validators import (
+    clean_url,
+    is_playlist_url,
+    is_valid_youtube_url,
+    normalize_playlist_url,
 )
 
 # Configure module logger
@@ -62,13 +56,13 @@ class YouTubeAudioDownloader:
         os.makedirs(self.song_dir, exist_ok=True)
 
         self.download_history = self.load_download_history()
-        self.progress_queue: "queue.Queue[tuple]" = queue.Queue()
-        self.video_info_cache: Dict[str, Dict[str, Any]] = {}
-        self.last_error: Optional[str] = None
+        self.progress_queue: queue.Queue[tuple] = queue.Queue()
+        self.video_info_cache: dict[str, dict[str, Any]] = {}
+        self.last_error: str | None = None
 
         # Circuit breaker state
         self._failure_count = 0
-        self._last_failure_time: Optional[float] = None
+        self._last_failure_time: float | None = None
         self._circuit_open = False
         self._circuit_threshold = 5
         self._circuit_reset_timeout = 30.0  # seconds
@@ -76,7 +70,7 @@ class YouTubeAudioDownloader:
     # ===========================================================================
     # Settings & History Management
     # ===========================================================================
-    def load_settings(self) -> Dict[str, Any]:
+    def load_settings(self) -> dict[str, Any]:
         settings_file = os.path.join(os.path.dirname(__file__), "..", "settings.json")
         defaults = {
             "auto_start": True,
@@ -98,7 +92,7 @@ class YouTubeAudioDownloader:
             logger.exception("Error loading settings", extra={"error": str(e)})
         return defaults
 
-    def save_settings(self, settings: Dict[str, Any]) -> bool:
+    def save_settings(self, settings: dict[str, Any]) -> bool:
         for key, value in settings.items():
             self.settings[key] = value
         try:
@@ -113,7 +107,7 @@ class YouTubeAudioDownloader:
             logger.exception("Error saving settings", extra={"error": str(e)})
             return False
 
-    def load_download_history(self) -> List[Dict[str, Any]]:
+    def load_download_history(self) -> list[dict[str, Any]]:
         try:
             if os.path.exists(self.history_file):
                 with open(self.history_file, encoding="utf-8") as f:
@@ -131,7 +125,7 @@ class YouTubeAudioDownloader:
             logger.exception("Error saving download history", extra={"error": str(e)})
             return False
 
-    def add_to_history(self, download_data: Dict[str, Any]) -> bool:
+    def add_to_history(self, download_data: dict[str, Any]) -> bool:
         if "timestamp" not in download_data:
             download_data["timestamp"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         self.download_history.insert(0, download_data)
@@ -143,10 +137,10 @@ class YouTubeAudioDownloader:
         self.download_history = []
         return self.save_download_history()
 
-    def get_download_history(self) -> List[Dict[str, Any]]:
+    def get_download_history(self) -> list[dict[str, Any]]:
         return self.download_history
 
-    def get_download_stats(self) -> Dict[str, Any]:
+    def get_download_stats(self) -> dict[str, Any]:
         return {
             "total_downloads": len(self.download_history),
             "storage_used": self.calculate_storage_used(),
@@ -214,7 +208,7 @@ class YouTubeAudioDownloader:
     # ===========================================================================
     # URL Validation & Info Helpers
     # ===========================================================================
-    def get_video_info(self, url: str) -> Dict[str, Any]:
+    def get_video_info(self, url: str) -> dict[str, Any]:
         url = clean_url(url)
         if is_playlist_url(url):
             return self.get_playlist_info(url)
@@ -235,10 +229,8 @@ class YouTubeAudioDownloader:
 
             upload_date = info.get("upload_date", "")
             if upload_date:
-                try:
+                with contextlib.suppress(Exception):
                     upload_date = datetime.strptime(upload_date, "%Y%m%d").strftime("%Y-%m-%d")
-                except Exception:
-                    pass
 
             description = info.get("description", "")
             if description:
@@ -268,7 +260,7 @@ class YouTubeAudioDownloader:
             )
             return {"success": False, "error": str(ytdl_error), "error_code": ytdl_error.code}
 
-    def get_playlist_info(self, url: str) -> Dict[str, Any]:
+    def get_playlist_info(self, url: str) -> dict[str, Any]:
         """Get metadata for a YouTube playlist (Guaranteed Thumbnail)."""
         playlist_url = normalize_playlist_url(url)
 
@@ -326,7 +318,7 @@ class YouTubeAudioDownloader:
     # ===========================================================================
     # Core Download (Single Song)
     # ===========================================================================
-    def download_audio(self, url: str, format: str = "m4a", options: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    def download_audio(self, url: str, format: str = "m4a", options: dict[str, Any] | None = None) -> dict[str, Any]:
         """Download audio from a YouTube video.
 
         Args:
@@ -423,7 +415,7 @@ class YouTubeAudioDownloader:
             logger.exception("Unexpected error during download", extra={"url": url, "request_id": request_id})
             return internal_error.to_dict()["error"]
 
-    def _build_ydl_opts(self, format: str, options: Dict[str, Any]) -> Dict[str, Any]:
+    def _build_ydl_opts(self, format: str, options: dict[str, Any]) -> dict[str, Any]:
         """Build yt-dlp options dictionary."""
         ydl_opts = {
             "format": "bestaudio/best",
@@ -456,7 +448,7 @@ class YouTubeAudioDownloader:
     # ===========================================================================
     # Playlist Download
     # ===========================================================================
-    def download_playlist(self, url: str, format: str = "m4a", options: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    def download_playlist(self, url: str, format: str = "m4a", options: dict[str, Any] | None = None) -> dict[str, Any]:
         options = options or {}
         playlist_url = normalize_playlist_url(url)
         request_id = str(uuid.uuid4())[:8]
@@ -604,7 +596,7 @@ class YouTubeAudioDownloader:
     # ===========================================================================
     # Progress Hook (callable, no self.window dependency)
     # ===========================================================================
-    def progress_hook(self, d: Dict[str, Any]) -> None:
+    def progress_hook(self, d: dict[str, Any]) -> None:
         """Progress callback that puts progress data into a queue for UI thread."""
         if d["status"] == "downloading":
             downloaded = d.get("downloaded_bytes", 0)
@@ -629,7 +621,7 @@ class YouTubeAudioDownloader:
             self.last_error = d.get("error", "Unknown error")
             self.progress_queue.put(("progress", 0, "Error occurred", f"Error: {self.last_error}"))
 
-    def process_progress_queue(self) -> Generator[Dict[str, Any], None, None]:
+    def process_progress_queue(self) -> Generator[dict[str, Any], None, None]:
         """Process items from the progress queue (called by UI layer)."""
         try:
             while True:
@@ -645,14 +637,15 @@ class YouTubeAudioDownloader:
     # ===========================================================================
     # Utilities
     # ===========================================================================
-    def find_downloaded_file(self, video_title: str, format: str) -> Optional[str]:
+    def find_downloaded_file(self, video_title: str, format: str) -> str | None:
         """Find a downloaded file by video title and format."""
         try:
             clean_title = re.sub(r'[<>:"/\\|?*]', '_', video_title)[:150]
             for filename in os.listdir(self.song_dir):
-                if filename.endswith(f".{format}"):
-                    if clean_title in filename or video_title in filename:
-                        return os.path.join(self.song_dir, filename)
+                if filename.endswith(f".{format}") and (
+                    clean_title in filename or video_title in filename
+                ):
+                    return os.path.join(self.song_dir, filename)
             return None
         except Exception as e:
             logger.warning("Error finding downloaded file", extra={"error": str(e)})
@@ -667,7 +660,7 @@ class YouTubeAudioDownloader:
     # ===========================================================================
     # Enhanced Progress Handling
     # ===========================================================================
-    def get_progress_status(self) -> Dict[str, Any]:
+    def get_progress_status(self) -> dict[str, Any]:
         """Get current progress status for UI display."""
         try:
             # Try to get current progress from queue

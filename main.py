@@ -7,9 +7,8 @@ import sys
 
 import webview
 
-from core import YouTubeAudioDownloader
 from api.bridge import Api
-
+from core import YouTubeAudioDownloader
 
 # Configure root logger
 logging.basicConfig(

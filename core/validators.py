@@ -1,7 +1,6 @@
 """URL validation and playlist URL manipulation functions."""
 import re
 
-
 # Precompiled regex patterns for performance
 _PLAYLIST_ID_RE = re.compile(r'[?&]list=([A-Za-z0-9_-]+)')
 _PLAYLIST_PAGE_RE = re.compile(
