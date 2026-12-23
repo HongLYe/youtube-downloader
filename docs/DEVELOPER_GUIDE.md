@@ -33,8 +33,11 @@ Run the app from the project directory. FFmpeg must be available on PATH. Option
 Run the test suite from the project directory:
 
 ```bash
-python -m unittest discover -s tests -v
+python -m pip install -r requirements.txt -r requirements-build.txt
+python -m pytest
 ```
+
+For a coverage report, run `python -m pytest --cov=core --cov=utils --cov-report=term-missing`.
 
 ## Making changes
 
