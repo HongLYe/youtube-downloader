@@ -299,7 +299,7 @@ class YouTubeAudioDownloader:
             with yt_dlp.YoutubeDL(ydl_opts_flat) as ydl:
                 info = ydl.extract_info(playlist_url, download=False)
 
-            entries = info.get("entries") or []
+            entries = list(info.get("entries") or [])
             is_mix = (extract_playlist_id(playlist_url) or "").startswith("RD")
             video_count = None if is_mix else info.get("playlist_count")
             if video_count is None:
