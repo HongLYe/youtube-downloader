@@ -2,9 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, develop]
   pull_request:
-    branches: [main, develop]
   release:
     types: [published]
 
@@ -13,7 +11,7 @@ permissions:
 
 jobs:
   quality:
-    name: Tests and lint
+    name: Tests, lint and type check
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -31,6 +29,8 @@ jobs:
         run: python -m pytest
       - name: Run Ruff
         run: ruff check .
+      - name: Run mypy
+        run: python -m mypy core utils main.py native_ui build.py
 
   build-linux:
     name: Build Linux package
