@@ -40,6 +40,8 @@ To save a playlist, open **Playlist**, paste the playlist link, and select **Dow
 
 You can add more links while a download is running. The Download Queue shows each job and processes them one at a time. Use **Cancel** on a queued or running job, or **Retry** on a failed job. Cancellation takes effect at the next download or processing checkpoint; a network request or FFmpeg conversion already in progress may take time to finish. Partially downloaded files may remain. The queue is cleared when the app exits.
 
+To schedule a download, enter a future local date and time in the Options field using `YYYY-MM-DD HH:MM`. Keep the app open: the in-memory queue is cleared on exit, and a scheduled job starts when its time has arrived and the current job has finished.
+
 You can change the output folder from **Download Folder** and find past downloads under **History**.
 
 ## Optional cookies
