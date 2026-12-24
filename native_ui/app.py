@@ -13,6 +13,7 @@ from gi.repository import Adw, Gdk, GLib, Gtk, Pango
 
 from core import YouTubeAudioDownloader
 from core.download_queue import DownloadJob, DownloadQueue
+from core.duplicates import find_duplicate
 from core.validators import is_valid_youtube_url
 from utils.platform import open_file
 
@@ -62,6 +63,8 @@ class DownloaderApp(Adw.Application):
         self.metadata = True
         self.history_filter = "All"
         self.preview_generation = 0
+        self.playlist_preview_url = None
+        self.playlist_checks = []
 
     def do_shutdown(self):
         self.closing = True
@@ -185,6 +188,9 @@ class DownloaderApp(Adw.Application):
         preview.append(preview_text)
         preview.set_visible(False)
         self.cards[name] = (preview, preview_text)
+        if name == "playlist":
+            self.playlist_tracks = box(spacing=4)
+            preview.append(self.playlist_tracks)
         options = self.card(page, "Options")
         grid = Gtk.Grid(column_spacing=10, row_spacing=10, column_homogeneous=True)
         for index, (text, detail, value) in enumerate([("M4A", "High quality", "m4a"), ("MP3", "Universal", "mp3"), ("Cover Art", "Thumbnail", "cover"), ("Metadata", "Tags", "metadata")]):
@@ -275,6 +281,18 @@ class DownloaderApp(Adw.Application):
             data = result["data"]
             text = f"{data.get('title', 'Unknown')}\n{data.get('author', 'Unknown')}  ·  {data.get('duration', 'Unknown')}  ·  {data.get('upload_date', '')}\n\n{data.get('description', '')}"
             self.cards[name][1].set_label(text)
+            if name == "playlist":
+                self.playlist_preview_url = url
+                child = self.playlist_tracks.get_first_child()
+                while child:
+                    next_child = child.get_next_sibling()
+                    self.playlist_tracks.remove(child)
+                    child = next_child
+                self.playlist_checks = []
+                for track in data.get("tracks", []):
+                    check = Gtk.CheckButton(label=f"{track['title']}  ·  {track['duration']}", active=True)
+                    self.playlist_tracks.append(check)
+                    self.playlist_checks.append((track["position"], check))
             self.cards[name][0].set_visible(True)
             self.status.set_label("Ready")
         else:
@@ -285,6 +303,9 @@ class DownloaderApp(Adw.Application):
         url = (url or self.inputs[name].get_text()).strip()
         if not is_valid_youtube_url(url):
             self.status.set_label("Enter a valid YouTube URL.")
+            return
+        if name == "playlist" and self.playlist_preview_url and self.playlist_preview_url != url:
+            self.status.set_label("Preview the new playlist before downloading.")
             return
         self.navigate(name)
         options = {"cover": self.cover, "metadata": self.metadata, "high_quality": self.downloader.settings.get("high_quality", False), "organize_files": self.downloader.settings.get("organize_files", True)}
@@ -299,6 +320,12 @@ class DownloaderApp(Adw.Application):
             if scheduled_at <= time.time():
                 self.status.set_label("Choose a future start time.")
                 return
+        if name == "playlist" and self.playlist_preview_url == url and self.playlist_checks:
+            selected = [position for position, check in self.playlist_checks if check.get_active()]
+            if not selected:
+                self.status.set_label("Select at least one playlist track.")
+                return
+            options["playlist_items"] = selected
         self.queue.add(url, fmt or self.format, options, name == "playlist", scheduled_at=scheduled_at)
         self.status.set_label("Added to download queue.")
         self.refresh_queue()
@@ -347,9 +374,34 @@ class DownloaderApp(Adw.Application):
         return True
 
     def start_next_job(self):
-        job = self.queue.start_next()
-        if job is None:
+        candidate = self.queue.start_next()
+        if candidate is None:
             return
+        job: DownloadJob = candidate
+        duplicate = None if job.playlist else find_duplicate(job.url, self.downloader.get_download_history())
+        if duplicate:
+            self.refresh_queue()
+            dialog = Adw.MessageDialog(transient_for=self.window, heading="Already downloaded", body="This video is already in your history:\n" + duplicate["file_path"])
+            dialog.add_response("skip", "Skip")
+            dialog.add_response("download", "Download Again")
+            dialog.set_default_response("skip")
+            dialog.set_close_response("skip")
+            def respond(_dialog, response):
+                if self.closing or self.queue.active is not job:
+                    return
+                if response == "download":
+                    self.run_job(job)
+                else:
+                    self.queue.finish(job, {"success": False, "cancelled": True})
+                    self.status.set_label("Existing file: " + duplicate["file_path"])
+                    self.refresh_queue()
+                    self.start_next_job()
+            dialog.connect("response", respond)
+            dialog.present()
+            return
+        self.run_job(job)
+
+    def run_job(self, job):
         # Progress is shared by the downloader, so discard the previous job's updates.
         list(self.downloader.process_progress_queue())
         name = "playlist" if job.playlist else "download"
