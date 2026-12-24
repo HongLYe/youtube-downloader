@@ -11,6 +11,7 @@ from gi.repository import Adw, Gdk, GLib, Gtk, Pango
 
 from core import YouTubeAudioDownloader
 from core.audio_formats import ENCODERS
+from core.batch_import import parse_batch
 from core.download_queue import DownloadJob, DownloadQueue
 from core.duplicates import find_duplicate
 from core.validators import is_valid_youtube_url
@@ -224,6 +225,53 @@ class DownloaderApp(Adw.Application):
         queue_list = box(spacing=8)
         queue_card.append(queue_list)
         self.queue_lists[name] = queue_list
+        if name == "download":
+            batch = self.card(page, "Batch Import")
+            batch.append(label("Enter one video or playlist URL per line.", "muted"))
+            self.batch_input = Gtk.TextView(wrap_mode=Gtk.WrapMode.WORD_CHAR)
+            self.batch_input.set_size_request(-1, 110)
+            batch.append(self.batch_input)
+            self.batch_errors = label("", "muted", True)
+            batch.append(self.batch_errors)
+            actions = box(False, 8)
+            actions.append(button("Import Text File", lambda _b: self.import_batch_file()))
+            actions.append(button("Add to Queue", lambda _b: self.add_batch()))
+            batch.append(actions)
+
+    def import_batch_file(self):
+        dialog = Gtk.FileChooserNative(title="Import URL list", transient_for=self.window, action=Gtk.FileChooserAction.OPEN, accept_label="Import", cancel_label="Cancel")
+        def respond(chooser, response):
+            if response == Gtk.ResponseType.ACCEPT:
+                selected = chooser.get_file()
+                path = selected.get_path() if selected else None
+                try:
+                    if not path:
+                        raise ValueError("Choose a local text file.")
+                    with open(path, encoding="utf-8") as source:
+                        content = source.read(1_000_001)
+                    if len(content) > 1_000_000:
+                        raise ValueError("The file is too large (maximum 1 MB).")
+                    self.batch_input.get_buffer().set_text(content)
+                    self.batch_errors.set_label("")
+                except (OSError, UnicodeError, ValueError) as exc:
+                    self.batch_errors.set_label("Could not import file: " + str(exc))
+            chooser.destroy()
+        dialog.connect("response", respond)
+        dialog.show()
+
+    def add_batch(self):
+        buffer = self.batch_input.get_buffer()
+        content = buffer.get_text(buffer.get_start_iter(), buffer.get_end_iter(), True)
+        valid, errors = parse_batch(content)
+        self.batch_errors.set_label("\n".join(f"Line {number}: {value}" for number, value in errors))
+        options = {"cover": self.cover, "metadata": self.metadata, "high_quality": self.downloader.settings.get("high_quality", False), "organize_files": self.downloader.settings.get("organize_files", True)}
+        if hasattr(self, "download_quality"):
+            options["quality"] = ("128", "192", "256", "320", "best")[self.download_quality.get_selected()]
+        for url, playlist in valid:
+            self.queue.add(url, self.format, options, playlist)
+        self.status.set_label(f"Added {len(valid)} download(s); {len(errors)} invalid line(s).")
+        self.refresh_queue()
+        self.start_next_job()
 
     def option_changed(self, widget, name, value):
         if value in ENCODERS:
