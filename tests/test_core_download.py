@@ -154,3 +154,12 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+def test_progress_shows_current_track_title(tmp_path):
+    downloader = make_downloader(tmp_path)
+    downloader.progress_hook({'status': 'downloading', 'downloaded_bytes': 1, 'total_bytes': 2,
+                              'info_dict': {'title': 'Current track'}})
+    progress = list(downloader.process_progress_queue())[-1]
+    assert 'Current track' in progress['status']
+    assert progress['percent'] == 50

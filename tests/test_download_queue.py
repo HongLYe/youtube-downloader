@@ -92,3 +92,13 @@ def test_cancel_during_postprocessing_is_reported(tmp_path):
         result = downloader.download_audio('https://youtube.com/watch?v=VuREnzyIxns', options={'_cancel_event': cancel})
     assert result.get('cancelled') is True
     assert downloader.get_download_history() == []
+def test_pending_jobs_track_queued_active_and_finished_states():
+    queue = DownloadQueue()
+    assert not queue.has_pending_jobs()
+    job = queue.add("https://example.com", "mp3", {}, False)
+    assert queue.has_pending_jobs()
+    queue.start_next()
+    assert queue.has_pending_jobs()
+    queue.finish(job, {"success": True})
+    assert not queue.has_pending_jobs()
+
