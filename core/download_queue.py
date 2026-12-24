@@ -20,6 +20,9 @@ class DownloadQueue:
         self.jobs: list[DownloadJob] = []
         self.active: DownloadJob | None = None
 
+    def has_pending_jobs(self):
+        return self.active is not None or any(job.state == 'queued' for job in self.jobs)
+
     def add(self, url, format, options, playlist):
         job = DownloadJob(url, format, dict(options), playlist)
         self.jobs.append(job)
