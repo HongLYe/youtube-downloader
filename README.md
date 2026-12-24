@@ -51,3 +51,11 @@ Some videos require a signed-in YouTube account. You can place an exported cooki
 For the project layout, development setup, and tests, see the [developer guide](docs/DEVELOPER_GUIDE.md).
 
 Please download only content you have permission to save, and follow YouTube's terms and applicable copyright laws.
+
+### Audio formats and quality
+
+Choose M4A, MP3, Ogg Vorbis, FLAC, or WAV and a quality setting. FLAC and WAV
+require the Best setting and can use substantially more disk space; converting a
+lossy source to a lossless format cannot restore lost audio detail. Available
+formats depend on the encoders compiled into your FFmpeg installation. Cover
+art is embedded for M4A and MP3; it is not embedded for Ogg, FLAC, or WAV.
