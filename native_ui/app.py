@@ -13,6 +13,7 @@ from core import YouTubeAudioDownloader
 from core.audio_formats import ENCODERS
 from core.download_queue import DownloadJob, DownloadQueue
 from core.duplicates import find_duplicate
+from core.presets import build_preset
 from core.validators import is_valid_youtube_url
 from utils.platform import open_file
 
@@ -209,6 +210,18 @@ class DownloaderApp(Adw.Application):
         setattr(self, f"{name}_quality", quality)
         options.append(quality)
         options.append(label("FLAC and WAV require Best quality and can create large files. Cover art is embedded only in M4A and MP3.", "muted", True))
+        presets = self.card(page, "Download presets")
+        preset_name = Gtk.Entry(placeholder_text="Preset name")
+        setattr(self, f"{name}_preset_name", preset_name)
+        presets.append(preset_name)
+        preset_row = box(False, 8)
+        preset_list = Gtk.DropDown.new_from_strings(self.preset_names())
+        preset_list.set_hexpand(True)
+        setattr(self, f"{name}_preset_list", preset_list)
+        preset_row.append(preset_list)
+        preset_row.append(button("Apply", lambda _b, n=name: self.apply_preset(n)))
+        preset_row.append(button("Save current", lambda _b, n=name: self.save_preset(n)))
+        presets.append(preset_row)
         progress = self.card(page, "Download Progress")
         bar = Gtk.ProgressBar(show_text=True)
         status = label("Starting…", "muted", True)
@@ -224,6 +237,60 @@ class DownloaderApp(Adw.Application):
         queue_list = box(spacing=8)
         queue_card.append(queue_list)
         self.queue_lists[name] = queue_list
+
+    def preset_names(self):
+        presets = self.downloader.settings.get("presets", {})
+        return ["Choose a preset"] + (sorted(name for name in presets if isinstance(name, str)) if isinstance(presets, dict) else [])
+
+    def save_preset(self, name):
+        preset_name = getattr(self, f"{name}_preset_name").get_text().strip()
+        if not preset_name:
+            self.status.set_label("Enter a preset name.")
+            return
+        quality = ("128", "192", "256", "320", "best")[getattr(self, f"{name}_quality").get_selected()]
+        try:
+            preset = build_preset(self.format, quality, self.cover, self.metadata, self.downloader.song_dir)
+        except ValueError as error:
+            self.status.set_label(str(error))
+            return
+        stored = self.downloader.settings.get("presets", {})
+        presets = dict(stored) if isinstance(stored, dict) else {}
+        presets[preset_name] = preset
+        if not self.downloader.save_settings({"presets": presets}):
+            self.status.set_label("Could not save preset.")
+            return
+        for page in ("download", "playlist"):
+            dropdown = getattr(self, f"{page}_preset_list", None)
+            if dropdown:
+                dropdown.set_model(Gtk.StringList.new(self.preset_names()))
+        self.status.set_label("Preset saved.")
+
+    def apply_preset(self, name):
+        if any(job.state in ("queued", "downloading") for job in self.queue.jobs):
+            self.status.set_label("Wait for queued downloads before applying a preset.")
+            return
+        names = self.preset_names()
+        selected = getattr(self, f"{name}_preset_list").get_selected()
+        if selected == 0 or selected >= len(names):
+            self.status.set_label("Choose a preset.")
+            return
+        try:
+            stored = self.downloader.settings["presets"][names[selected]]
+            preset = build_preset(stored["format"], stored["quality"], stored["cover"], stored["metadata"], stored["folder"])
+        except (KeyError, TypeError, ValueError) as error:
+            self.status.set_label(f"Could not apply preset: {error}")
+            return
+        if not self.downloader.save_settings({"download_folder": preset["folder"]}):
+            self.status.set_label("Could not save the preset's download folder.")
+            return
+        self.downloader.song_dir = preset["folder"]
+        self.folder_label.set_label(preset["folder"])
+        getattr(self, f"{name}_{preset['format']}").set_active(True)
+        for page in ("download", "playlist"):
+            getattr(self, f"{page}_quality").set_selected(("128", "192", "256", "320", "best").index(preset["quality"]))
+            getattr(self, f"{page}_cover").set_active(preset["cover"])
+            getattr(self, f"{page}_metadata").set_active(preset["metadata"])
+        self.status.set_label("Preset applied.")
 
     def option_changed(self, widget, name, value):
         if value in ENCODERS:
