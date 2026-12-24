@@ -10,7 +10,20 @@ YouTube Audio Downloader is a Linux desktop application built with Python, GTK 4
 - `core/downloader.py` implements downloads, playlists, progress, settings, and history.
 - `core/validators.py` validates YouTube URLs.
 - `utils/` provides authentication, formatting, and desktop file operations.
-- `tests/` contains checks for the download engine.
+- `tests/` contains focused behavior checks, grouped by feature:
+
+  - `test_audio_formats.py` — output extensions, format and quality validation, and generated yt-dlp options.
+  - `test_batch_import.py` — parsing pasted URLs and keeping invalid lines out of the import results.
+  - `test_core_download.py` — initial progress, progress updates, download errors, and storage reporting.
+  - `test_download_queue.py` — job order, retries, cancellation, scheduling, and queue state.
+  - `test_download_routing.py` — playlist preview positions and selected-track routing.
+  - `test_downloader_state.py` and `test_storage.py` — saved settings, history, and storage behavior.
+  - `test_duplicates.py` and `test_history_path_security.py` — duplicate detection and safe history paths.
+  - `test_folder_queue_guard.py` and `test_playlist_preview_guard.py` — stale UI selections and pending-job guards.
+  - `test_formatters.py` and `test_validators.py` — shared formatting and YouTube URL handling.
+  - `test_main.py` and `test_platform_and_auth.py` — startup, platform, and authentication behavior.
+  - `test_presets.py` and `test_subtitles.py` — saved download presets and subtitle options.
+  - `test_release_version.py` — release tag and project version consistency.
 - `docs/` contains development documentation.
 
 The interface posts background results to the GTK main thread using GLib and runs work in a managed executor. Preferences and download records live in `$XDG_CONFIG_HOME/youtube-audio-downloader` (or `~/.config/youtube-audio-downloader`); legacy project-local JSON files are copied there on first launch. Keep those files and downloaded media out of version control.
@@ -30,12 +43,14 @@ python main.py
 
 Run the app from the project directory. FFmpeg must be available on PATH. Optional YouTube cookies can be supplied in `www.youtube.com_cookies.txt`.
 
-Run the test suite from the project directory:
+Run all focused tests together from the project directory:
 
 ```bash
 python -m pip install -r requirements.txt -r requirements-build.txt
 python -m pytest
 ```
+
+Pytest reports each test separately, so a failure points to one behavior. To run one feature area while working on it, pass its test file, for example `python -m pytest tests/test_core_download.py`. Before finishing a change, run the full suite with `python -m pytest`.
 
 For a coverage report, run `python -m pytest --cov=core --cov=utils --cov-report=term-missing`.
 
