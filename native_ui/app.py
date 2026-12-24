@@ -252,6 +252,8 @@ class DownloaderApp(Adw.Application):
         valid, errors = parse_batch(content)
         self.batch_errors.set_label("\n".join(f"Line {number}: {value}" for number, value in errors))
         options = {"cover": self.cover, "metadata": self.metadata, "high_quality": self.downloader.settings.get("high_quality", False), "organize_files": self.downloader.settings.get("organize_files", True)}
+        if hasattr(self, "download_quality"):
+            options["quality"] = ("128", "192", "256", "320", "best")[self.download_quality.get_selected()]
         for url, playlist in valid:
             self.queue.add(url, self.format, options, playlist)
         self.status.set_label(f"Added {len(valid)} download(s); {len(errors)} invalid line(s).")
