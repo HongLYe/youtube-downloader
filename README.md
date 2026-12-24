@@ -50,7 +50,7 @@ Some videos require a signed-in YouTube account. You can place an exported cooki
 
 ## Developer information
 
-For the project layout, development setup, and tests, see the [developer guide](docs/DEVELOPER_GUIDE.md).
+For the project layout, development setup, and tests, see the [developer guide](docs/DEVELOPER_GUIDE.md). To report a bug or propose a change, read [CONTRIBUTING.md](CONTRIBUTING.md) first.
 
 Please download only content you have permission to save, and follow YouTube's terms and applicable copyright laws.
 
