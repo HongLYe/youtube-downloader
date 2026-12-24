@@ -2,11 +2,10 @@ name: CI
 
 on:
   push:
+    branches: ["**"]
   pull_request:
   schedule:
     - cron: '23 4 * * 1'
-  release:
-    types: [published]
 
 permissions:
   contents: read
@@ -86,19 +85,3 @@ jobs:
           name: YouTubeAudioDownloader-linux
           path: release/*.tar.gz
           retention-days: 30
-
-  release:
-    name: Attach Linux package to release
-    if: github.event_name == 'release'
-    needs: build-linux
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: YouTubeAudioDownloader-linux
-          path: release
-      - uses: softprops/action-gh-release@v1
-        with:
-          files: release/*.tar.gz
