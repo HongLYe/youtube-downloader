@@ -300,7 +300,7 @@ class YouTubeAudioDownloader:
             with yt_dlp.YoutubeDL(ydl_opts_flat) as ydl:
                 info = ydl.extract_info(playlist_url, download=False)
 
-            entries = info.get("entries") or []
+            entries = list(info.get("entries") or [])
             is_mix = (extract_playlist_id(playlist_url) or "").startswith("RD")
             video_count = None if is_mix else info.get("playlist_count")
             if video_count is None:
@@ -325,6 +325,12 @@ class YouTubeAudioDownloader:
                     "like_count": info.get("view_count", 0),
                     "is_playlist": True,
                     "video_count": video_count,
+                    "tracks": [
+                        {"position": index, "title": entry.get("title") or "Unknown Title",
+                         "duration": self._format_playlist_duration(entry.get("duration") or 0),
+                         "thumbnail": entry.get("thumbnail") or ""}
+                        for index, entry in enumerate(entries, 1) if isinstance(entry, dict)
+                    ],
                 },
             }
         except Exception as e:
@@ -464,6 +470,12 @@ class YouTubeAudioDownloader:
 
             if (extract_playlist_id(playlist_url) or "").startswith("RD"):
                 ydl_opts["playlistend"] = MIX_DOWNLOAD_LIMIT
+            selected = options.get("playlist_items")
+            if selected is not None:
+                if not selected or any(not isinstance(item, int) or isinstance(item, bool) or item < 1 for item in selected):
+                    return {"success": False, "error": "Select at least one valid playlist track."}
+                ydl_opts["playlist_items"] = ",".join(str(item) for item in selected)
+                video_count = len(selected)
 
             downloaded_count = 0
             with yt_dlp.YoutubeDL(ydl_opts) as ydl:
@@ -576,7 +588,9 @@ class YouTubeAudioDownloader:
 
             details = f"Speed: {speed_str} | Downloaded: {downloaded_str} / {total_str} | ETA: {eta_str}"
 
-            self.progress_queue.put(("progress", percent, f"Downloading... {percent:.1f}%", details))
+            title = (d.get("info_dict") or {}).get("title")
+            status = f"Downloading {title}… {percent:.1f}%" if title else f"Downloading... {percent:.1f}%"
+            self.progress_queue.put(("progress", percent, status, details))
 
         elif d["status"] == "finished":
             self.progress_queue.put(("progress", 100, "Processing audio...", "Converting format..."))
