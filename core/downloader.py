@@ -206,6 +206,10 @@ class YouTubeAudioDownloader:
 
         ydl_options["progress_hooks"] = [cancellation_hook]
         ydl_options["postprocessor_hooks"] = [lambda _data: self._check_cancel(options)]
+        if options.get("subtitle_languages"):
+            ydl_options["writesubtitles"] = True
+            ydl_options["writeautomaticsub"] = True
+            ydl_options["subtitleslangs"] = options["subtitle_languages"]
         if playlist:
             ydl_options["ignoreerrors"] = True
         if options.get("metadata", True):
