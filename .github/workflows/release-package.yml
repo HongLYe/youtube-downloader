@@ -1,0 +1,101 @@
+name: Release package
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  dependency-audit:
+    name: Audit Python dependencies
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install dependencies and audit tool
+        run: python -m pip install -r requirements.txt -r requirements-build.txt pip-audit
+      - name: Audit installed Python packages
+        run: python -m pip_audit
+
+  quality:
+    name: Tests, lint and type check
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install FFmpeg
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - name: Install project and development dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt -r requirements-build.txt
+      - name: Run unit tests
+        run: python -m pytest
+      - name: Run Ruff
+        run: ruff check .
+      - name: Run mypy
+        run: python -m mypy core utils main.py native_ui build.py
+
+  build-linux:
+    name: Build Linux package
+    runs-on: ubuntu-24.04
+    needs: quality
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install GTK and FFmpeg runtime libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 xvfb xauth
+      - name: Install project and build dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt -r requirements-build.txt
+      - name: Build package
+        env:
+          PYTHONPATH: /usr/lib/python3/dist-packages
+        run: python build.py --all
+      - name: Smoke test packaged application
+        run: |
+          set +e
+          timeout 15s xvfb-run -a env -u PYTHONPATH dist/YouTubeAudioDownloader/YouTubeAudioDownloader
+          status=$?
+          set -e
+          if [ "$status" -ne 124 ]; then
+            echo "Packaged application exited during startup (status $status)"
+            exit 1
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: YouTubeAudioDownloader-linux
+          path: release/*.tar.gz
+          retention-days: 30
+
+  release:
+    name: Attach Linux package to release
+    if: github.event_name == 'release'
+    needs: build-linux
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: YouTubeAudioDownloader-linux
+          path: release
+      - uses: softprops/action-gh-release@v1
+        with:
+          files: release/*.tar.gz
+
