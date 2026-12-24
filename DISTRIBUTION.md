@@ -46,3 +46,9 @@ only do so after obtaining the required release approval.
 
 The automated asset is currently Linux-only. Verify the packaged application on
 the target system before announcing a release.
+
+## Update checks
+
+The app checks GitHub for a newer stable release on startup, at most once per
+24 hours. Disable “Check GitHub for updates” in Preferences to stop these
+requests. The app provides a release link; it does not install updates.
