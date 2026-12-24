@@ -31,4 +31,18 @@ PyInstaller creates a one-folder application under `dist/` and a `tar.gz` archiv
 .venv/bin/ruff check .
 ```
 
-GitHub Actions runs these checks and builds the Linux package. The build does not create Windows or macOS releases.
+GitHub Actions runs these checks, builds the Linux package, and launches it briefly under a virtual display. This smoke test checks startup only; it does not verify downloads or replace a test on a target desktop. The build does not create Windows or macOS releases.
+
+## Tagged releases
+
+Releases use stable Semantic Versioning: `MAJOR.MINOR.PATCH`, with Git tags such
+as `v2.1.0`. Update the version in `pyproject.toml` and merge the reviewed change
+before creating a matching tag. Pushing that tag runs the dependency audit,
+quality checks, and Linux package build. If those checks succeed and the tag
+exactly matches the project version, CI creates a GitHub Release with generated
+notes and the Linux archive attached. Pre-release and build-metadata tags are not
+supported by this workflow. Creating and pushing a tag publishes a release;
+only do so after obtaining the required release approval.
+
+The automated asset is currently Linux-only. Verify the packaged application on
+the target system before announcing a release.
