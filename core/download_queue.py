@@ -1,4 +1,5 @@
 """In-memory, sequential download jobs; called from the UI thread."""
+import time
 from dataclasses import dataclass, field
 from threading import Event
 from typing import Any
@@ -10,6 +11,7 @@ class DownloadJob:
     format: str
     options: dict[str, Any]
     playlist: bool
+    scheduled_at: float | None = None
     state: str = 'queued'
     result: dict[str, Any] = field(default_factory=dict)
     cancel_event: Event = field(default_factory=Event)
@@ -23,15 +25,17 @@ class DownloadQueue:
     def has_pending_jobs(self):
         return self.active is not None or any(job.state == 'queued' for job in self.jobs)
 
-    def add(self, url, format, options, playlist):
-        job = DownloadJob(url, format, dict(options), playlist)
+    def add(self, url, format, options, playlist, scheduled_at=None):
+        job = DownloadJob(url, format, dict(options), playlist, scheduled_at)
         self.jobs.append(job)
         return job
 
-    def start_next(self):
+    def start_next(self, now=None):
         if self.active is not None:
             return None
-        job = next((item for item in self.jobs if item.state == 'queued'), None)
+        current = time.time() if now is None else now
+        job = next((item for item in self.jobs if item.state == 'queued' and
+                    (item.scheduled_at is None or item.scheduled_at <= current)), None)
         if job is not None:
             job.state = 'downloading'
             self.active = job
