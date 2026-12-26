@@ -196,20 +196,30 @@ class DownloaderApp(Adw.Application):
             self.playlist_tracks = box(spacing=4)
             preview.append(self.playlist_tracks)
         options = self.card(page, "Options")
-        grid = Gtk.Grid(column_spacing=10, row_spacing=10, column_homogeneous=True)
-        for index, (text, detail, value) in enumerate([("M4A", "High quality", "m4a"), ("MP3", "Universal", "mp3"), ("Ogg Vorbis", "Open format", "vorbis"), ("FLAC", "Lossless", "flac"), ("WAV", "Lossless", "wav"), ("Cover Art", "Thumbnail", "cover"), ("Metadata", "Tags", "metadata")]):
-            tile = Gtk.ToggleButton()
-            content = box(spacing=6)
-            content.set_halign(Gtk.Align.CENTER)
-            content.append(label(text, "option-title"))
-            content.append(label(detail, "muted"))
-            tile.set_child(content)
-            tile.add_css_class("option")
-            tile.set_active(value == self.format or (value == "cover" and self.cover) or (value == "metadata" and self.metadata))
-            tile.connect("toggled", self.option_changed, name, value)
-            grid.attach(tile, index % 4, index // 4, 1, 1)
-            setattr(self, f"{name}_{value}", tile)
-        options.append(grid)
+        format_row = box(False, 8, "format-row")
+        format_label = label("Audio format", "option-title")
+        format_row.append(format_label)
+        formats = [("FLAC — Lossless", "flac"), ("WAV — Lossless", "wav"), ("M4A — High quality", "m4a"), ("Ogg Vorbis — Open format", "vorbis"), ("MP3 — Universal", "mp3")]
+        format_dropdown = Gtk.DropDown.new_from_strings([title for title, _value in formats])
+        format_dropdown.set_hexpand(True)
+        format_dropdown.set_selected([value for _title, value in formats].index(self.format))
+        format_dropdown.connect("notify::selected", self.format_changed, name, [value for _title, value in formats])
+        format_row.append(format_dropdown)
+        setattr(self, f"{name}_format", format_dropdown)
+
+        for value, icon_name, accessible_name in [
+            ("cover", "insert-image-symbolic", "Cover Art"),
+            ("metadata", "document-properties-symbolic", "Metadata"),
+        ]:
+            toggle = Gtk.ToggleButton(child=Gtk.Image.new_from_icon_name(icon_name))
+            toggle.set_active(getattr(self, value))
+            toggle.set_tooltip_text(accessible_name)
+            toggle.update_property([Gtk.AccessibleProperty.LABEL], [accessible_name])
+            toggle.add_css_class("option-icon-toggle")
+            toggle.connect("toggled", self.option_changed, name, value)
+            format_row.append(toggle)
+            setattr(self, f"{name}_{value}", toggle)
+        options.append(format_row)
         schedule = Gtk.Entry(placeholder_text="Optional start time: YYYY-MM-DD HH:MM (local)")
         options.append(schedule)
         self.schedule_inputs[name] = schedule
@@ -347,32 +357,30 @@ class DownloaderApp(Adw.Application):
             return
         self.downloader.song_dir = preset["folder"]
         self.folder_label.set_label(preset["folder"])
-        getattr(self, f"{name}_{preset['format']}").set_active(True)
+        selected_format = next((index for index, value in enumerate(("flac", "wav", "m4a", "vorbis", "mp3")) if value == preset["format"]), 2)
         for page in ("download", "playlist"):
+            getattr(self, f"{page}_format").set_selected(selected_format)
             getattr(self, f"{page}_quality").set_selected(("128", "192", "256", "320", "best").index(preset["quality"]))
             getattr(self, f"{page}_cover").set_active(preset["cover"])
             getattr(self, f"{page}_metadata").set_active(preset["metadata"])
         self.status.set_label("Preset applied.")
 
     def option_changed(self, widget, name, value):
-        if value in ENCODERS:
-            if not widget.get_active():
-                if self.format == value:
-                    widget.set_active(True)
-                return
-            self.format = value
-            for page in ("download", "playlist"):
-                for other in ENCODERS:
-                    if other != value and hasattr(self, f"{page}_{other}"):
-                        getattr(self, f"{page}_{other}").set_active(False)
-                if hasattr(self, f"{page}_{value}") and not getattr(self, f"{page}_{value}").get_active():
-                    getattr(self, f"{page}_{value}").set_active(True)
-        else:
-            setattr(self, value, widget.get_active())
-            other_page = "playlist" if name == "download" else "download"
-            peer = getattr(self, f"{other_page}_{value}", None)
-            if peer and peer.get_active() != widget.get_active():
-                peer.set_active(widget.get_active())
+        setattr(self, value, widget.get_active())
+        other_page = "playlist" if name == "download" else "download"
+        peer = getattr(self, f"{other_page}_{value}", None)
+        if peer and peer.get_active() != widget.get_active():
+            peer.set_active(widget.get_active())
+
+    def format_changed(self, dropdown, _param, name, formats):
+        selected = dropdown.get_selected()
+        if selected >= len(formats):
+            return
+        self.format = formats[selected]
+        other_page = "playlist" if name == "download" else "download"
+        peer = getattr(self, f"{other_page}_format", None)
+        if peer and peer.get_selected() != selected:
+            peer.set_selected(selected)
 
     def paste(self, name):
         clipboard = self.window.get_clipboard()
