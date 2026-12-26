@@ -8,7 +8,7 @@ _PLAYLIST_PAGE_RE = re.compile(
     r'(https?://)?((www|music)\.)?youtube\.com/playlist\?list=[A-Za-z0-9_-]+'
 )
 _VIDEO_URL_RE = re.compile(
-    r'(https?:\/\/)?(www\.)?'
+    r'(https?:\/\/)?((www|m)\.)?'
     r'(youtube|youtu|youtube-nocookie|music\.youtube)\.(com|be)/'
     r'(watch\?v=|embed/|v/|.+\?v=)?([^&=%\?]{11})'
 )
