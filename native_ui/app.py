@@ -73,7 +73,7 @@ class DownloaderApp(Adw.Application):
         self.history_filter = "All"
         self.preview_generation = {"download": 0, "playlist": 0}
         self.preview_active = {"download": False, "playlist": False}
-        self.preview_pending = {"download": None, "playlist": None}
+        self.preview_pending: dict[str, tuple[str, int] | None] = {"download": None, "playlist": None}
         self.playlist_preview_url = None
         self.playlist_checks = []
 
