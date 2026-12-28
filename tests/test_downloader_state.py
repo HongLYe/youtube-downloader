@@ -3,6 +3,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
+
 from core.downloader import YouTubeAudioDownloader
 
 
@@ -115,3 +117,48 @@ class DownloaderStateTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_failed_settings_save_does_not_leak_into_later_save(tmp_path):
+    downloader = YouTubeAudioDownloader(output_dir=str(tmp_path / "out"), state_dir=str(tmp_path / "state"))
+    original = dict(downloader.settings)
+    with patch.object(downloader.store, "save_settings", return_value=False):
+        assert not downloader.save_settings({"download_folder": str(tmp_path / "rejected"), "presets": {"x": {"quality": "best"}}})
+    assert downloader.settings == original
+    assert downloader.save_settings({"theme": "dark"})
+    assert downloader.store.load_settings({})["download_folder"] == original["download_folder"]
+
+
+def test_settings_own_nested_candidate_values(tmp_path):
+    downloader = YouTubeAudioDownloader(output_dir=str(tmp_path / "out"), state_dir=str(tmp_path / "state"))
+    presets = {"x": {"quality": "best"}}
+    assert downloader.save_settings({"presets": presets})
+    presets["x"]["quality"] = "128"
+    assert downloader.settings["presets"]["x"]["quality"] == "best"
+
+
+def test_default_folder_is_absolute_and_independent_of_working_directory(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    first = tmp_path / "first"
+    first.mkdir()
+    monkeypatch.chdir(first)
+    downloader = YouTubeAudioDownloader(state_dir=str(tmp_path / "state"))
+    assert downloader.song_dir == str(home / "Downloads" / "YouTube Audio")
+    assert Path(downloader.song_dir).is_dir()
+
+
+def test_saved_relative_folder_is_not_migrated(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    state = tmp_path / "state"
+    state.mkdir()
+    (state / "settings.json").write_text('{"download_folder": "legacy/songs"}')
+    downloader = YouTubeAudioDownloader(state_dir=str(state))
+    assert downloader.song_dir == "legacy/songs"
+    assert Path("legacy/songs").is_dir()
+
+
+def test_unwritable_folder_initialization_reports_error(tmp_path):
+    with patch("core.downloader.os.access", return_value=False), pytest.raises(OSError, match="download folder"):
+        YouTubeAudioDownloader(output_dir=str(tmp_path / "out"), state_dir=str(tmp_path / "state"))

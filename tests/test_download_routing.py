@@ -121,11 +121,16 @@ class DownloadRoutingTests(unittest.TestCase):
         folder.mkdir(parents=True, exist_ok=True)
         (folder / 'first_one.m4a').write_bytes(b'audio')
         entries = [
-            {'title': 'first', 'id': 'one', 'webpage_url': 'https://youtube.com/watch?v=one'},
+            {'title': 'first', 'id': 'one', 'filepath': str(folder / 'first_one.m4a'), 'webpage_url': 'https://youtube.com/watch?v=one'},
             {'title': 'second', 'id': 'two', 'webpage_url': 'https://youtube.com/watch?v=two'},
         ]
         with patch.object(self.downloader, 'get_playlist_info', return_value=info), patch('core.downloader.yt_dlp.YoutubeDL') as factory, patch('core.downloader.setup_authentication'):
-            factory.return_value.__enter__.return_value.extract_info.return_value = {'entries': entries}
+            extractor = factory.return_value.__enter__.return_value
+            def finish(*_args, **_kwargs):
+                for entry in entries:
+                    extractor.add_post_processor.call_args.args[0].run(entry)
+                return {'entries': entries}
+            extractor.extract_info.side_effect = finish
             result = self.downloader.download_playlist('https://youtube.com/playlist?list=PL123')
 
         self.assertTrue(result['success'])
@@ -195,3 +200,51 @@ def test_playlist_preview_keeps_tracks_when_entries_are_an_iterator(tmp_path):
         result = downloader.get_playlist_info('https://youtube.com/playlist?list=PL123')
     assert result['data']['video_count'] == 2
     assert [track['title'] for track in result['data']['tracks']] == ['First', 'Second']
+
+
+def test_playlist_size_uses_only_unique_finalized_files(tmp_path):
+    downloader = YouTubeAudioDownloader(str(tmp_path), state_dir=str(tmp_path))
+    folder = Path(downloader.song_dir) / 'Playlist'
+    folder.mkdir(parents=True)
+    first = folder / 'first.m4a'
+    second = folder / 'second.m4a'
+    first.write_bytes(b'a' * 1024)
+    second.write_bytes(b'b' * 2048)
+    (folder / 'unrelated.m4a').write_bytes(b'x' * 8192)
+    nested = folder / 'nested'
+    nested.mkdir()
+    (nested / 'other.m4a').write_bytes(b'x' * 8192)
+    info = {'success': True, 'data': {'title': 'Playlist', 'video_count': 3, 'thumbnail': ''}}
+    with patch.object(downloader, 'get_playlist_info', return_value=info), patch('core.downloader.yt_dlp.YoutubeDL') as factory, patch('core.downloader.setup_authentication'):
+        extractor = factory.return_value.__enter__.return_value
+        def finish(*args, **kwargs):
+            processor = extractor.add_post_processor.call_args.args[0]
+            for path in (first, first, second):
+                processor.run({'filepath': str(path), 'title': path.stem})
+            factory.call_args.args[0]['logger'].error('One item failed')
+            return {'entries': []}
+        extractor.extract_info.side_effect = finish
+        result = downloader.download_playlist('https://youtube.com/playlist?list=PL123')
+    assert result['success']
+    assert result['data']['size'] == '3.0 KB'
+    assert result['data']['video_count'] == 2
+
+
+def test_playlist_size_is_unknown_if_finalized_file_disappears(tmp_path):
+    downloader = YouTubeAudioDownloader(str(tmp_path), state_dir=str(tmp_path))
+    folder = Path(downloader.song_dir) / 'Playlist'
+    folder.mkdir(parents=True)
+    track = folder / 'track.m4a'
+    track.write_bytes(b'audio')
+    (folder / 'unrelated.m4a').write_bytes(b'unrelated')
+    info = {'success': True, 'data': {'title': 'Playlist', 'video_count': 1, 'thumbnail': ''}}
+    with patch.object(downloader, 'get_playlist_info', return_value=info), patch('core.downloader.yt_dlp.YoutubeDL') as factory, patch('core.downloader.setup_authentication'):
+        extractor = factory.return_value.__enter__.return_value
+        def finish(*args, **kwargs):
+            extractor.add_post_processor.call_args.args[0].run({'filepath': str(track)})
+            track.unlink()
+            return {'entries': []}
+        extractor.extract_info.side_effect = finish
+        result = downloader.download_playlist('https://youtube.com/playlist?list=PL123')
+    assert result['success']
+    assert result['data']['size'] == 'Unknown size'

@@ -1,10 +1,12 @@
 """Core YouTube audio downloader logic (UI-independent)."""
 import contextlib
+import copy
 import logging
 import os
 import queue
 import re
 import shutil
+import threading
 import time
 import uuid
 from datetime import datetime
@@ -29,6 +31,7 @@ logger = logging.getLogger(__name__)
 
 MIX_DOWNLOAD_LIMIT = 50
 MAX_PLAYLIST_ERROR_DETAILS = 3
+METADATA_SOCKET_TIMEOUT = 15
 SUPPORTED_FORMATS = set(ENCODERS)
 _UNSAFE_FILENAME_CHARS = re.compile(r'[<>:"/\\|?*]')
 
@@ -63,7 +66,7 @@ class DownloadCancelled(Exception):
 class YouTubeAudioDownloader:
     """Handles YouTube audio downloads without any UI dependencies."""
 
-    def __init__(self, output_dir="downloads", state_dir=None):
+    def __init__(self, output_dir=None, state_dir=None):
         self.output_dir = output_dir
         project_dir = os.path.dirname(os.path.dirname(__file__))
         config_dir = state_dir or os.path.join(
@@ -85,7 +88,8 @@ class YouTubeAudioDownloader:
                         pass
 
         # 1. Set the default path first (needed as a fallback for load_settings)
-        self.song_dir = os.path.join(output_dir, "songs")
+        self.song_dir = (os.path.join(output_dir, "songs") if output_dir is not None
+                         else os.path.join(os.path.expanduser("~"), "Downloads", "YouTube Audio"))
 
         # 2. Load settings to check if the user has a custom folder saved
         self.settings = self.load_settings()
@@ -97,8 +101,14 @@ class YouTubeAudioDownloader:
 
         # 4. FINALLY, create the directory.
         # This prevents creating the default 'downloads/songs' if a custom one is set!
-        os.makedirs(self.song_dir, exist_ok=True)
+        try:
+            os.makedirs(self.song_dir, exist_ok=True)
+            if not os.access(self.song_dir, os.W_OK | os.X_OK):
+                raise PermissionError("folder is not writable")
+        except OSError as exc:
+            raise OSError(f"Could not initialize download folder {self.song_dir}: {exc}") from exc
 
+        self._history_lock = threading.RLock()
         self.download_history = self.load_download_history()
         self.progress_queue: queue.Queue[Any] = queue.Queue()
         self.video_info_cache = {}
@@ -127,30 +137,42 @@ class YouTubeAudioDownloader:
         return self.store.load_settings(defaults)
 
     def save_settings(self, settings):
-        for key, value in settings.items():
-            self.settings[key] = value
-        return self.store.save_settings(self.settings)
+        candidate = copy.deepcopy(self.settings)
+        candidate.update(copy.deepcopy(settings))
+        if not self.store.save_settings(candidate):
+            return False
+        self.settings = candidate
+        return True
 
     def load_download_history(self):
         return self.store.load_history()
 
     def save_download_history(self):
-        return self.store.save_history(self.download_history)
+        with self._history_lock:
+            saved = self.store.save_history(self.download_history)
+            if not saved:
+                logger.error("Could not save history to %s", self.store.history_path)
+            return saved
 
     def add_to_history(self, download_data):
-        if "timestamp" not in download_data:
-            download_data["timestamp"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-        self.download_history.insert(0, download_data)
-        if len(self.download_history) > 100:
-            self.download_history = self.download_history[:100]
-        return self.save_download_history()
+        # Lock acquisition orders completion and clear, including the disk write.
+        with self._history_lock:
+            download_data = dict(download_data)
+            download_data.setdefault("timestamp", datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
+            path = download_data.get("file_path")
+            previous = [item for item in self.download_history
+                        if not path or item.get("file_path") != path]
+            self.download_history = ([download_data] + previous)[:100]
+            return self.save_download_history()
 
     def clear_download_history(self):
-        self.download_history = []
-        return self.save_download_history()
+        with self._history_lock:
+            self.download_history = []
+            return self.save_download_history()
 
     def get_download_history(self):
-        return self.download_history
+        # Writers replace the list instead of mutating it, so reads never wait on disk I/O.
+        return [dict(item) for item in self.download_history]
 
     def get_download_stats(self):
         return {
@@ -273,7 +295,8 @@ class YouTubeAudioDownloader:
         if url in self.video_info_cache:
             return self.video_info_cache[url]
 
-        ydl_opts = {"quiet": True, "no_warnings": True, "noplaylist": True}
+        ydl_opts = {"quiet": True, "no_warnings": True, "noplaylist": True,
+                    "socket_timeout": METADATA_SOCKET_TIMEOUT, "retries": 1, "extractor_retries": 1}
         setup_authentication(ydl_opts)
 
         try:
@@ -319,7 +342,8 @@ class YouTubeAudioDownloader:
         playlist_url = normalize_playlist_url(url)
 
         # First try with extract_flat for speed
-        ydl_opts_flat = {"quiet": True, "no_warnings": True, "extract_flat": "in_playlist", "noplaylist": False}
+        ydl_opts_flat = {"quiet": True, "no_warnings": True, "extract_flat": "in_playlist", "noplaylist": False,
+                         "socket_timeout": METADATA_SOCKET_TIMEOUT, "retries": 1, "extractor_retries": 1}
         if (extract_playlist_id(playlist_url) or "").startswith("RD"):
             ydl_opts_flat["playlistend"] = MIX_DOWNLOAD_LIMIT
         setup_authentication(ydl_opts_flat)
@@ -435,10 +459,10 @@ class YouTubeAudioDownloader:
                 "thumbnail": video_info["data"]["thumbnail"],
                 "url": url,
             }
-            self.add_to_history(download_data)
+            saved = self.add_to_history(download_data)
             self._record_success()
 
-            return {"success": True, "data": download_data}
+            return {"success": True, "data": download_data, "history_warning": not saved}
         except Exception as e:
             if options.get("_cancel_event") and options["_cancel_event"].is_set():
                 return {"success": False, "cancelled": True}
@@ -484,7 +508,13 @@ class YouTubeAudioDownloader:
 
             safe_title = _safe_filename(playlist_title, 100).strip(" .") or "playlist"
             playlist_folder = os.path.join(self.song_dir, safe_title) if options.get("organize_files", True) else self.song_dir
+            # An explicitly chosen root symlink is supported; playlist subdirectory
+            # symlinks are rejected, even when they point back inside the root.
+            if playlist_folder != self.song_dir and os.path.islink(playlist_folder):
+                return {"success": False, "error": "Playlist folder cannot be a symbolic link."}
             os.makedirs(playlist_folder, exist_ok=True)
+            if playlist_folder != self.song_dir and os.path.islink(playlist_folder):
+                return {"success": False, "error": "Playlist folder cannot be a symbolic link."}
 
             logger.info("Starting playlist download", extra={"playlist": playlist_title, "video_count": video_count,
                                                               "request_id": request_id})
@@ -506,62 +536,54 @@ class YouTubeAudioDownloader:
                 video_count = len(selected)
 
             downloaded_count = 0
+            history_warning = False
+            completed_paths = set()
             error_collector = _YtDlpErrorCollector()
             ydl_opts["logger"] = error_collector
+
+            def record_finished(info):
+                nonlocal downloaded_count, history_warning
+                path = info.get("filepath")
+                if (not path or path in completed_paths or not os.path.isfile(path)
+                        or os.path.islink(path) or not path.endswith(f".{output_extension(format)}")):
+                    return
+                completed_paths.add(path)
+                song_data = {
+                    "title": info.get("title") or "Unknown Title",
+                    "format": format,
+                    "duration": self._format_playlist_duration(info.get("duration") or 0),
+                    "size": self._file_size_or_unknown(path),
+                    "file_path": path,
+                    "thumbnail": info.get("thumbnail") or "",
+                    "url": info.get("webpage_url") or url,
+                    "playlist_title": playlist_title,
+                }
+                if not self.add_to_history(song_data):
+                    history_warning = True
+                downloaded_count += 1
+
+            class HistoryPostProcessor(yt_dlp.postprocessor.PostProcessor):
+                def run(self, info):
+                    record_finished(info)
+                    return [], info
+
             with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+                ydl.add_post_processor(HistoryPostProcessor(), when="after_move")
                 try:
-                    result = ydl.extract_info(playlist_url, download=True)
+                    ydl.extract_info(playlist_url, download=True)
                     self._check_cancel(options)
-                    entries = result.get("entries") or []
-
-                    # Add EACH SONG to history individually with its own thumbnail
-                    for entry in entries:
-                        if not entry or not isinstance(entry, dict):
-                            continue
-
-                        video_title = entry.get("title", "Unknown Title")
-                        video_id = entry.get("id", "")
-                        video_thumbnail = entry.get("thumbnail", "")
-                        video_duration = entry.get("duration", 0) or 0
-
-                        duration_str = self._format_playlist_duration(video_duration)
-
-                        safe_video_title = _safe_filename(video_title, 100)
-                        expected_filename = f"{safe_video_title}_{video_id}.{output_extension(format)}"
-                        actual_file = os.path.join(playlist_folder, expected_filename)
-
-                        if not os.path.exists(actual_file) and video_id:
-                            for f in os.listdir(playlist_folder):
-                                if video_id in f and f.endswith(f".{output_extension(format)}"):
-                                    actual_file = os.path.join(playlist_folder, f)
-                                    break
-
-                        file_exists = os.path.exists(actual_file)
-                        song_data = {
-                            "title": video_title,
-                            "format": format,
-                            "duration": duration_str,
-                            "size": self._file_size_or_unknown(actual_file),
-                            "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-                            "file_path": actual_file if file_exists else "",
-                            "thumbnail": video_thumbnail,
-                            "url": entry.get("webpage_url", url),
-                            "playlist_title": playlist_title,
-                        }
-                        if file_exists:
-                            self.add_to_history(song_data)
-                            downloaded_count += 1
-
                 except Exception as e:
                     if options.get("_cancel_event") and options["_cancel_event"].is_set():
-                        return {"success": False, "cancelled": True}
+                        return {"success": False, "cancelled": True, "history_warning": history_warning,
+                                "completed_count": downloaded_count}
                     self._record_failure("download_playlist")
                     typed_error = classify_ytdlp_error(e, request_id=request_id)
                     logger.error("Playlist download failed", extra={"request_id": request_id,
                                                                      "error_code": typed_error.code,
                                                                      "error": str(e)})
                     return {"success": False, "error": str(typed_error), "error_code": typed_error.code,
-                            "request_id": request_id}
+                            "request_id": request_id, "history_warning": history_warning,
+                            "completed_count": downloaded_count}
 
             if downloaded_count == 0:
                 self._record_failure("download_playlist")
@@ -581,13 +603,19 @@ class YouTubeAudioDownloader:
             if len(error_collector.errors) > len(error_details):
                 error_summary += f" | plus {len(error_collector.errors) - len(error_details)} more error(s)"
 
+            try:
+                total_size = format_file_size(sum(os.path.getsize(path) for path in completed_paths))
+            except OSError:
+                total_size = "Unknown size"
+
             return {
                 "success": True,
+                "history_warning": history_warning,
                 "data": {
                     "title": f"{playlist_title} (Playlist - {downloaded_count}/{video_count} videos)",
                     "format": format,
                     "duration": f"{video_count} videos",
-                    "size": self.calculate_storage_used(),
+                    "size": total_size,
                     "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
                     "file_path": playlist_folder,
                     "thumbnail": playlist_info["data"]["thumbnail"],

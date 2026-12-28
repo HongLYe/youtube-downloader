@@ -12,7 +12,6 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, GLib, Gtk, Pango
 
 from core import YouTubeAudioDownloader
-from core.audio_formats import ENCODERS
 from core.batch_import import parse_batch
 from core.download_queue import DownloadJob, DownloadQueue
 from core.duplicates import find_duplicate
@@ -20,6 +19,9 @@ from core.presets import build_preset
 from core.subtitles import parse_subtitle_languages
 from core.validators import is_valid_youtube_url
 from utils.platform import open_file
+
+MAX_BATCH_LINES = 200
+MAX_BATCH_CHARS = 1_000_000
 
 
 def label(text, css=None, wrap=False):
@@ -51,10 +53,13 @@ class DownloaderApp(Adw.Application):
     def __init__(self):
         super().__init__(application_id="com.github.HongLYe.YoutubeDownloader")
         self.workers = ThreadPoolExecutor(max_workers=2, thread_name_prefix="youtube-downloader")
+        self.preview_workers = ThreadPoolExecutor(max_workers=2, thread_name_prefix="youtube-preview")
         self.closing = False
         self.downloader: Any = None  # Initialized when the GTK application activates.
         self.queue = DownloadQueue()
         self.queue_lists = {}
+        self.queue_rows = {}
+        self.queue_empty = {}
         self.pages = {}
         self.nav = {}
         self.inputs = {}
@@ -66,7 +71,9 @@ class DownloaderApp(Adw.Application):
         self.cover = True
         self.metadata = True
         self.history_filter = "All"
-        self.preview_generation = 0
+        self.preview_generation = {"download": 0, "playlist": 0}
+        self.preview_active = {"download": False, "playlist": False}
+        self.preview_pending = {"download": None, "playlist": None}
         self.playlist_preview_url = None
         self.playlist_checks = []
 
@@ -75,13 +82,23 @@ class DownloaderApp(Adw.Application):
         if self.queue.active:
             self.queue.cancel(self.queue.active)
         self.workers.shutdown(wait=False, cancel_futures=True)
+        self.preview_workers.shutdown(wait=False, cancel_futures=True)
         Adw.Application.do_shutdown(self)
 
     def do_activate(self):
         if self.props.active_window:
             self.props.active_window.present()
             return
-        self.downloader = YouTubeAudioDownloader()
+        try:
+            self.downloader = YouTubeAudioDownloader()
+        except OSError as exc:
+            self.window = Adw.ApplicationWindow(application=self, title="YouTube Audio Downloader")
+            self.window.present()
+            dialog = Adw.MessageDialog(transient_for=self.window, heading="Could not start", body=str(exc))
+            dialog.add_response("quit", "Quit")
+            dialog.connect("response", lambda *_: self.quit())
+            dialog.present()
+            return
         self.cover = self.downloader.settings.get("download_cover", True)
         self.metadata = self.downloader.settings.get("add_metadata", True)
         provider = Gtk.CssProvider()
@@ -136,6 +153,14 @@ class DownloaderApp(Adw.Application):
         self.navigate("download")
         self.update_dark_class()
         self.window.present()
+        if self.downloader.store.unreadable_paths:
+            paths = "\n".join(self.downloader.store.unreadable_paths)
+            dialog = Adw.MessageDialog(transient_for=self.window, heading="Some saved data could not be read", body=(
+                f"These files were preserved and will not be overwritten:\n{paths}\n\n"
+                "Close the app, back up the files, then restore valid files or move them elsewhere before restarting."
+            ))
+            dialog.add_response("ok", "OK")
+            dialog.present()
         GLib.timeout_add_seconds(1, self.poll_scheduled_jobs)
 
     def apply_theme(self, theme):
@@ -259,12 +284,14 @@ class DownloaderApp(Adw.Application):
         page.append(action)
         setattr(self, name + "_action", action)
         queue_card = self.card(page, "Download Queue")
+        queue_card.append(button("Remove finished", lambda _b: self.remove_finished_jobs()))
         queue_list = box(spacing=8)
         queue_card.append(queue_list)
         self.queue_lists[name] = queue_list
+        self.queue_rows[name] = {}
         if name == "download":
             batch = self.card(page, "Batch Import")
-            batch.append(label("Enter one video or playlist URL per line.", "muted"))
+            batch.append(label("Enter one video or playlist URL per line (maximum 200 lines and 1 MB).", "muted"))
             self.batch_input = Gtk.TextView(wrap_mode=Gtk.WrapMode.WORD_CHAR)
             self.batch_input.set_size_request(-1, 110)
             batch.append(self.batch_input)
@@ -299,8 +326,11 @@ class DownloaderApp(Adw.Application):
     def add_batch(self):
         buffer = self.batch_input.get_buffer()
         content = buffer.get_text(buffer.get_start_iter(), buffer.get_end_iter(), True)
+        if len(content.encode("utf-8")) > MAX_BATCH_CHARS or len(content.splitlines()) > MAX_BATCH_LINES:
+            self.batch_errors.set_label("Batch exceeds the limit of 200 lines or 1 MB. No items were added.")
+            return
         valid, errors = parse_batch(content)
-        self.batch_errors.set_label("\n".join(f"Line {number}: {value}" for number, value in errors))
+        self.batch_errors.set_label("\n".join(f"Line {number}: {value[:120]}" for number, value in errors))
         options = {"cover": self.cover, "metadata": self.metadata, "high_quality": self.downloader.settings.get("high_quality", False), "organize_files": self.downloader.settings.get("organize_files", True)}
         if hasattr(self, "download_quality"):
             options["quality"] = ("128", "192", "256", "320", "best")[self.download_quality.get_selected()]
@@ -399,20 +429,39 @@ class DownloaderApp(Adw.Application):
         if not is_valid_youtube_url(url):
             self.status.set_label("Enter a valid YouTube URL.")
             return
-        self.preview_generation += 1
-        generation = self.preview_generation
+        self.preview_generation[name] += 1
+        generation = self.preview_generation[name]
         self.status.set_label("Loading video information…")
+        if self.preview_active[name]:
+            self.preview_pending[name] = (url, generation)
+            return
+        self._start_preview(name, url, generation)
+
+    def _start_preview(self, name, url, generation):
+        self.preview_active[name] = True
         def run():
             try:
                 result = self.downloader.get_video_info(url, playlist=(name == "playlist"))
             except Exception as exc:
                 result = {"success": False, "error": str(exc)}
             if not self.closing:
-                GLib.idle_add(self.show_info, name, url, generation, result)
-        self.workers.submit(run)
+                GLib.idle_add(self._preview_finished, name, url, generation, result)
+        self.preview_workers.submit(run)
+
+    def _preview_finished(self, name, url, generation, result):
+        if self.closing:
+            return False
+        self.preview_active[name] = False
+        if generation == self.preview_generation[name]:
+            self.show_info(name, url, generation, result)
+        pending = self.preview_pending[name]
+        self.preview_pending[name] = None
+        if pending:
+            self._start_preview(name, *pending)
+        return False
 
     def show_info(self, name, url, generation, result):
-        if generation != self.preview_generation or self.inputs[name].get_text().strip() != url:
+        if self.closing or generation != self.preview_generation[name] or self.inputs[name].get_text().strip() != url:
             return False
         if result.get("success"):
             data = result["data"]
@@ -446,6 +495,8 @@ class DownloaderApp(Adw.Application):
             return
         self.navigate(name)
         quality = ("128", "192", "256", "320", "best")[getattr(self, f"{name}_quality").get_selected()]
+        if fmt in {"flac", "wav"}:
+            quality = "best"
         options = {"cover": self.cover, "metadata": self.metadata, "quality": quality, "organize_files": self.downloader.settings.get("organize_files", True)}
         if getattr(self, f"{name}_subtitles").get_active():
             try:
@@ -471,21 +522,28 @@ class DownloaderApp(Adw.Application):
                 return
             options["playlist_items"] = selected
         self.queue.add(url, fmt or self.format, options, name == "playlist", scheduled_at=scheduled_at)
-        self.status.set_label("Added to download queue.")
+        self.status.set_label("Added to download queue." + (" Lossless re-download uses Best quality." if fmt in {"flac", "wav"} else ""))
         self.refresh_queue()
         self.start_next_job()
 
     def refresh_queue(self):
-        for queue_list in self.queue_lists.values():
-            child = queue_list.get_first_child()
-            while child:
-                next_child = child.get_next_sibling()
-                queue_list.remove(child)
-                child = next_child
-            if not self.queue.jobs:
-                queue_list.append(label("No downloads queued.", "muted"))
+        for name, queue_list in self.queue_lists.items():
+            rows = self.queue_rows[name]
+            jobs = set(self.queue.jobs)
+            for old_job in set(rows) - jobs:
+                queue_list.remove(rows.pop(old_job)[0])
+            empty = self.queue_empty.get(name)
+            if not jobs:
+                if empty is None:
+                    empty = label("No downloads queued.", "muted")
+                    queue_list.append(empty)
+                    self.queue_empty[name] = empty
+                continue
+            if empty is not None:
+                queue_list.remove(empty)
+                del self.queue_empty[name]
+            previous = None
             for job in self.queue.jobs:
-                row = box(False, 8)
                 description = job.state.capitalize()
                 if job.state == "queued" and job.scheduled_at and job.scheduled_at > time.time():
                     description = "Scheduled for " + datetime.fromtimestamp(job.scheduled_at).strftime("%Y-%m-%d %H:%M")
@@ -493,14 +551,29 @@ class DownloaderApp(Adw.Application):
                     description = "Cancelling…"
                 if job.state == "failed":
                     description += ": " + str(job.result.get("error", "Unknown error"))
-                text = label(job.url + "\n" + description, "muted", True)
-                text.set_hexpand(True)
-                row.append(text)
-                if job.state in ("queued", "downloading") and not job.cancel_event.is_set():
-                    row.append(button("Cancel", lambda _b, j=job: self.cancel_job(j)))
-                elif job.state == "failed":
-                    row.append(button("Retry", lambda _b, j=job: self.retry_job(j)))
-                queue_list.append(row)
+                signature = (description, job.cancel_event.is_set())
+                if job not in rows or rows[job][1] != signature:
+                    if job in rows:
+                        queue_list.remove(rows[job][0])
+                    row = box(False, 8)
+                    text = label(job.url + "\n" + description, "muted", True)
+                    text.set_hexpand(True)
+                    row.append(text)
+                    if job.state in ("queued", "downloading") and not job.cancel_event.is_set():
+                        row.append(button("Cancel", lambda _b, j=job: self.cancel_job(j)))
+                    elif job.state == "failed":
+                        row.append(button("Retry", lambda _b, j=job: self.retry_job(j)))
+                    queue_list.append(row)
+                    rows[job] = (row, signature)
+                row = rows[job][0]
+                if row.get_prev_sibling() is not previous:
+                    queue_list.reorder_child_after(row, previous)
+                previous = row
+
+    def remove_finished_jobs(self):
+        removed = self.queue.remove_finished()
+        self.status.set_label(f"Removed {removed} finished download(s) from the queue.")
+        self.refresh_queue()
 
     def cancel_job(self, job):
         if self.queue.cancel(job):
@@ -567,7 +640,7 @@ class DownloaderApp(Adw.Application):
         GLib.timeout_add(150, self.poll_progress, job)
 
     def poll_progress(self, job: DownloadJob):
-        if self.queue.active is not job:
+        if self.closing or self.queue.active is not job:
             return False
         messages = list(self.downloader.process_progress_queue())
         latest = messages[-1] if messages else None
@@ -581,6 +654,8 @@ class DownloaderApp(Adw.Application):
         return True
 
     def download_finished(self, job, result):
+        if self.closing:
+            return False
         self.queue.finish(job, result)
         name = "playlist" if job.playlist else "download"
         _, bar, status = self.progress_widgets[name]
@@ -591,8 +666,23 @@ class DownloaderApp(Adw.Application):
             self.refresh_history()
         elif result.get("cancelled"):
             message = "Download cancelled."
+            if result.get("completed_count"):
+                message += f" {result['completed_count']} track(s) completed."
+                self.refresh_history()
         else:
             message = "Download failed: " + str(result.get("error", "Unknown error"))
+            if result.get("completed_count"):
+                message += f" {result['completed_count']} track(s) completed."
+                self.refresh_history()
+        if result.get("history_warning"):
+            warning = ("History could not be saved. Downloaded files are still available; "
+                       "history changes remain in memory for this session. Check access to "
+                       f"{self.downloader.store.history_path}. If the file is invalid, back it up "
+                       "and restore a valid history file before restarting the application.")
+            dialog = Adw.MessageDialog(transient_for=self.window, heading="History was not saved", body=warning)
+            dialog.add_response("ok", "OK")
+            dialog.present()
+            message += " History could not be saved."
         status.set_label(message)
         self.status.set_label(message)
         self.refresh_queue()
@@ -605,7 +695,7 @@ class DownloaderApp(Adw.Application):
         self.history_search = Gtk.SearchEntry(placeholder_text="Search history…", hexpand=True)
         self.history_search.connect("search-changed", lambda *_: self.refresh_history())
         controls.append(self.history_search)
-        filters = Gtk.DropDown.new_from_strings(["All", "M4A", "MP3"])
+        filters = Gtk.DropDown.new_from_strings(["All", "M4A", "MP3", "Ogg Vorbis", "FLAC", "WAV"])
         filters.connect("notify::selected", self.change_filter)
         controls.append(filters)
         controls.append(button("Clear History", self.confirm_clear))
@@ -614,7 +704,7 @@ class DownloaderApp(Adw.Application):
         page.append(self.history_list)
 
     def change_filter(self, dropdown, _param):
-        self.history_filter = ["All", "M4A", "MP3"][dropdown.get_selected()]
+        self.history_filter = ["All", "M4A", "MP3", "VORBIS", "FLAC", "WAV"][dropdown.get_selected()]
         self.refresh_history()
 
     def refresh_history(self):
@@ -654,8 +744,18 @@ class DownloaderApp(Adw.Application):
 
     def clear_history(self, _dialog, response):
         if response == "clear":
-            self.status.set_label("History cleared." if self.downloader.clear_download_history() else "Could not save history.")
-            self.refresh_history()
+            self.status.set_label("Clearing history…")
+            def clear():
+                saved = self.downloader.clear_download_history()
+                if not self.closing:
+                    GLib.idle_add(finished, saved)
+            def finished(saved):
+                if self.closing:
+                    return False
+                self.status.set_label("History cleared." if saved else "Could not save history; existing history on disk was preserved.")
+                self.refresh_history()
+                return False
+            self.workers.submit(clear)
 
     def make_preferences_page(self):
         page = self.page("preferences", "Preferences")
@@ -677,16 +777,26 @@ class DownloaderApp(Adw.Application):
 
     def save_switch(self, switch, _param, key):
         active = switch.get_active()
+        previous = self.downloader.settings.get(key, key != "high_quality")
+        if active == previous:
+            return
         if not self.downloader.save_settings({key: active}):
+            switch.set_active(previous)
             self.status.set_label("Could not save preferences.")
+            return
+        if key == "high_quality":
+            quality_index = 4 if self.format in {"flac", "wav"} else (2 if active else 1)
+            for page in ("download", "playlist"):
+                getattr(self, f"{page}_quality").set_selected(quality_index)
         option = {"download_cover": "cover", "add_metadata": "metadata"}.get(key)
         if option:
             getattr(self, "download_" + option).set_active(active)
 
     def set_theme(self, theme):
-        self.apply_theme(theme)
         if not self.downloader.save_settings({"theme": theme}):
             self.status.set_label("Could not save appearance.")
+            return
+        self.apply_theme(theme)
 
     def make_folder_page(self):
         page = self.page("folder", "Download Folder")
