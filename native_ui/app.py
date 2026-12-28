@@ -12,7 +12,6 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, GLib, Gtk, Pango
 
 from core import YouTubeAudioDownloader
-from core.audio_formats import ENCODERS
 from core.batch_import import parse_batch
 from core.download_queue import DownloadJob, DownloadQueue
 from core.duplicates import find_duplicate
