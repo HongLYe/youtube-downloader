@@ -12,9 +12,11 @@
 .card-title { font-size: 14px; font-weight: 700; }
 .muted { color: #86868b; font-size: 12px; }
 .preview-text { line-height: 1.5; }
-.option { background: #f4f5f8; border: 1px solid alpha(black,.08); box-shadow: none; border-radius: 10px; min-height: 76px; padding: 10px; }
-.dark .option { background: #323234; border-color: alpha(white,.08); }
-.option:checked { background: alpha(#0a84ff,.13); border-color: #0a84ff; color: #0a84ff; }
+.format-row { margin-bottom: 4px; }
+.format-row > label { min-width: 100px; }
+.option-icon-toggle { min-width: 38px; min-height: 38px; padding: 0; background: #f4f5f8; border: 1px solid alpha(black,.08); border-radius: 9px; box-shadow: none; }
+.dark .option-icon-toggle { background: #323234; border-color: alpha(white,.08); }
+.option-icon-toggle:checked { background: alpha(#0a84ff,.13); border-color: #0a84ff; color: #0a84ff; }
 .option-title { font-weight: 700; }
 .primary-action { background: #0a84ff; color: white; border-radius: 9px; font-weight: 700; padding: 8px 20px; }
 .primary-action:hover { background: #2392ff; }

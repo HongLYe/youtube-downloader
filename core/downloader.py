@@ -28,6 +28,7 @@ from .validators import (
 logger = logging.getLogger(__name__)
 
 MIX_DOWNLOAD_LIMIT = 50
+MAX_PLAYLIST_ERROR_DETAILS = 3
 SUPPORTED_FORMATS = set(ENCODERS)
 _UNSAFE_FILENAME_CHARS = re.compile(r'[<>:"/\\|?*]')
 
@@ -35,6 +36,24 @@ _UNSAFE_FILENAME_CHARS = re.compile(r'[<>:"/\\|?*]')
 def _safe_filename(value, limit):
     """Replace filesystem-reserved characters and cap the resulting name."""
     return _UNSAFE_FILENAME_CHARS.sub("_", str(value))[:limit]
+
+
+class _YtDlpErrorCollector:
+    """Collect item errors when yt-dlp continues through a playlist."""
+
+    def __init__(self):
+        self.errors = []
+
+    def debug(self, _message):
+        pass
+
+    def warning(self, _message):
+        pass
+
+    def error(self, message):
+        detail = str(message).removeprefix("ERROR: ").strip()
+        if detail and detail not in self.errors:
+            self.errors.append(detail)
 
 
 class DownloadCancelled(Exception):
@@ -194,6 +213,9 @@ class YouTubeAudioDownloader:
             "quiet": playlist is False,
             "no_warnings": playlist is False,
             "noplaylist": not playlist,
+            "retries": 3,
+            "extractor_retries": 3,
+            "fragment_retries": 3,
             "postprocessors": [{
                 "key": "FFmpegExtractAudio",
                 "preferredcodec": format,
@@ -212,6 +234,8 @@ class YouTubeAudioDownloader:
             ydl_options["subtitleslangs"] = options["subtitle_languages"]
         if playlist:
             ydl_options["ignoreerrors"] = True
+            # Give YouTube a little breathing room during long playlist runs.
+            ydl_options["sleep_interval_requests"] = 0.5
         if options.get("metadata", True):
             ydl_options["postprocessors"].append({"key": "FFmpegMetadata"})
         if options.get("cover", True) and format in {"m4a", "mp3"}:
@@ -482,6 +506,8 @@ class YouTubeAudioDownloader:
                 video_count = len(selected)
 
             downloaded_count = 0
+            error_collector = _YtDlpErrorCollector()
+            ydl_opts["logger"] = error_collector
             with yt_dlp.YoutubeDL(ydl_opts) as ydl:
                 try:
                     result = ydl.extract_info(playlist_url, download=True)
@@ -539,12 +565,21 @@ class YouTubeAudioDownloader:
 
             if downloaded_count == 0:
                 self._record_failure("download_playlist")
+                details = error_collector.errors[:MAX_PLAYLIST_ERROR_DETAILS]
+                error_summary = " | ".join(details)
+                if len(error_collector.errors) > len(details):
+                    error_summary += f" | plus {len(error_collector.errors) - len(details)} more error(s)"
                 return {
                     "success": False,
-                    "error": "No videos could be downloaded from this playlist.",
+                    "error": "No videos could be downloaded from this playlist."
+                    + (f" Errors: {error_summary}" if error_summary else ""),
                 }
 
             self._record_success()
+            error_details = error_collector.errors[:MAX_PLAYLIST_ERROR_DETAILS]
+            error_summary = " | ".join(error_details)
+            if len(error_collector.errors) > len(error_details):
+                error_summary += f" | plus {len(error_collector.errors) - len(error_details)} more error(s)"
 
             return {
                 "success": True,
@@ -560,7 +595,10 @@ class YouTubeAudioDownloader:
                     "is_playlist": True,
                     "video_count": downloaded_count,
                 },
-                "message": f"Downloaded {downloaded_count}/{video_count} videos to {playlist_folder}"
+                "message": (
+                    f"Downloaded {downloaded_count}/{video_count} videos to {playlist_folder}"
+                    + (f"; item errors: {error_summary}" if error_summary else "")
+                ),
             }
         except Exception as e:
             if options.get("_cancel_event") and options["_cancel_event"].is_set():

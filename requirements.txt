@@ -1,2 +1,2 @@
 # Install GTK 4, libadwaita and PyGObject through your Linux distribution.
-yt-dlp>=2026.12.12
+yt-dlp[default]>=2026.12.12

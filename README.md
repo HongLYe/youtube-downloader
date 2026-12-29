@@ -29,6 +29,8 @@ python main.py
 
 FFmpeg must be available on your `PATH`. For other Linux distributions and package builds, see the [Linux distribution guide](DISTRIBUTION.md).
 
+For full YouTube support, install [Deno](https://docs.deno.com/runtime/getting_started/installation/) and make sure the `deno` command is available on your `PATH`. The app installs yt-dlp's default dependencies, including its YouTube challenge solver, but the JavaScript runtime is a system dependency.
+
 ## Download audio
 
 1. Open **Download Audio** and paste a YouTube video link.
