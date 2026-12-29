@@ -28,6 +28,15 @@ YouTube Audio Downloader is a Linux desktop application built with Python, GTK 4
 
 The interface posts background results to the GTK main thread using GLib and runs work in a managed executor. Preferences and download records live in `$XDG_CONFIG_HOME/youtube-audio-downloader` (or `~/.config/youtube-audio-downloader`); legacy project-local JSON files are copied there on first launch. Keep those files and downloaded media out of version control.
 
+## Thread and state ownership
+
+- GTK widgets and `DownloadQueue` transitions belong to the GTK main thread. The queue starts at most one download at a time. Background workers return results through `GLib.idle_add`; progress travels through the thread-safe progress queue and is polled on the main thread.
+- Downloads and history clears share two executor threads; previews have two separate workers, so blocked previews cannot occupy download capacity. Each page has its own preview generation, one running request and at most one pending request; a newer request replaces the pending one. Downloader caches and circuit-breaker state are shared; they do not have a separate thread-ownership guarantee. Metadata requests use a 15-second socket timeout and one retry, not a total-operation deadline.
+- History additions and clears can run on workers. A process-local reentrant lock covers each history mutation and its disk write; lock acquisition orders a clear against a completed download. Readers receive copies of the current list. Failed writes leave the in-memory change in place and are reported separately. This lock does not coordinate multiple processes. Settings are changed by the main thread and published only after a successful save.
+- Cancelling a queued job marks it cancelled immediately; cancelling an active job sets an event checked before and during yt-dlp progress and postprocessing. It cannot forcibly interrupt a blocked network request or conversion. Completed playlist tracks are recorded after yt-dlp moves their final files. Shutdown sets the active job's cancellation event and cancels pending futures without waiting for running threads; workers check `closing` before posting results and queued callbacks check it again before touching the UI. A running request or conversion can outlive shutdown.
+
+Batch imports accept at most 200 lines and 1 MB, rejecting the entire batch if either limit is exceeded. Queue rows are reused until their displayed state changes, and the user can remove finished jobs without removing queued or active jobs.
+
 ## Setup and running
 
 Install GTK 4, libadwaita, PyGObject, Python, yt-dlp, and FFmpeg using your Linux distribution's packages. On Arch Linux / Omarchy the packages are `gtk4`, `libadwaita`, `python-gobject`, `python-yt-dlp`, and `ffmpeg`.

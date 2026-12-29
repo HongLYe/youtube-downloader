@@ -121,3 +121,18 @@ def test_pending_jobs_track_queued_active_and_finished_states():
     assert queue.has_pending_jobs()
     queue.finish(job, {"success": True})
     assert not queue.has_pending_jobs()
+
+
+def test_remove_finished_jobs_preserves_pending_and_active_jobs():
+    queue = DownloadQueue()
+    finished = queue.add('finished', 'm4a', {}, False)
+    queue.start_next()
+    queue.finish(finished, {'success': True})
+    active = queue.add('active', 'm4a', {}, False)
+    queue.start_next()
+    queued = queue.add('queued', 'm4a', {}, False)
+    cancelled = queue.add('cancelled', 'm4a', {}, False)
+    queue.cancel(cancelled)
+    assert queue.remove_finished() == 2
+    assert queue.jobs == [active, queued]
+    assert queue.active is active

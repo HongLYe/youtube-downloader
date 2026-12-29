@@ -25,6 +25,11 @@ class DownloadQueue:
     def has_pending_jobs(self):
         return self.active is not None or any(job.state == 'queued' for job in self.jobs)
 
+    def remove_finished(self):
+        before = len(self.jobs)
+        self.jobs = [job for job in self.jobs if job.state in ('queued', 'downloading')]
+        return before - len(self.jobs)
+
     def add(self, url, format, options, playlist, scheduled_at=None):
         job = DownloadJob(url, format, dict(options), playlist, scheduled_at)
         self.jobs.append(job)

@@ -13,6 +13,10 @@ class JsonStore:
         self.history_path = history_path
         self._unreadable = set()
 
+    @property
+    def unreadable_paths(self):
+        return tuple(sorted(self._unreadable))
+
     def _read(self, path, default):
         try:
             with open(path, encoding="utf-8") as stream:
@@ -48,14 +52,29 @@ class JsonStore:
 
     def load_settings(self, defaults):
         settings = self._read(self.settings_path, {})
-        return {**defaults, **settings} if isinstance(settings, dict) else defaults
+        expected = {"download_folder": str, "theme": str, "presets": dict,
+                    **dict.fromkeys(("auto_start", "download_cover", "add_metadata", "high_quality", "organize_files"), bool)}
+        if (not isinstance(settings, dict) or any(
+            key in settings and not isinstance(settings[key], kind) for key, kind in expected.items()
+        )):
+            self._unreadable.add(self.settings_path)
+            return defaults
+        return {**defaults, **settings}
 
     def save_settings(self, settings):
         return self._write(self.settings_path, settings)
 
     def load_history(self):
         history = self._read(self.history_path, [])
-        return history if isinstance(history, list) else []
+        if (not isinstance(history, list) or any(
+            not isinstance(item, dict) or any(
+                key in item and not isinstance(item[key], str)
+                for key in ("title", "format", "file_path", "url")
+            ) for item in history
+        )):
+            self._unreadable.add(self.history_path)
+            return []
+        return history
 
     def save_history(self, history):
         return self._write(self.history_path, history)

@@ -36,7 +36,7 @@ For full YouTube support, install [Deno](https://docs.deno.com/runtime/getting_s
 1. Open **Download Audio** and paste a YouTube video link.
 2. Optionally select **Preview** to check the video details.
 3. Choose M4A or MP3 and whether to add cover art and metadata.
-4. Select **Download Audio**. The file appears in the configured Download Folder, which defaults to `downloads/songs`.
+4. Select **Download Audio**. The file appears in the configured Download Folder, which defaults to `~/Downloads/YouTube Audio`. Previously saved folders, including relative paths, remain unchanged.
 
 To save a playlist, open **Playlist**, paste the playlist link, and select **Download Playlist**. A YouTube Mix is limited to the first 50 songs because YouTube generates its entries dynamically.
 
@@ -63,3 +63,11 @@ require the Best setting and can use substantially more disk space; converting a
 lossy source to a lossless format cannot restore lost audio detail. Available
 formats depend on the encoders compiled into your FFmpeg installation. Cover
 art is embedded for M4A and MP3; it is not embedded for Ogg, FLAC, or WAV.
+
+Playlist folders cannot be symbolic links. A download folder you explicitly select
+may itself be a symbolic link. This check does not protect against a local user
+replacing paths while a download is running, or against file-level symbolic links;
+use a download folder that other users cannot modify. If history cannot be saved,
+the app keeps downloaded files and reports the problem. Check access to the history
+file shown in the warning; back up an invalid file before restoring valid history
+and restarting the app.
