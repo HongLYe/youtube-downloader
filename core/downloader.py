@@ -103,8 +103,6 @@ class YouTubeAudioDownloader:
         # This prevents creating the default 'downloads/songs' if a custom one is set!
         try:
             os.makedirs(self.song_dir, exist_ok=True)
-            if not os.access(self.song_dir, os.W_OK | os.X_OK):
-                raise PermissionError("folder is not writable")
         except OSError as exc:
             raise OSError(f"Could not initialize download folder {self.song_dir}: {exc}") from exc
 
@@ -395,6 +393,16 @@ class YouTubeAudioDownloader:
     # ===========================================================================
     # Core Download (Single Song)
     # ===========================================================================
+    def _download_folder_error(self) -> str | None:
+        # Check at download time so startup can still offer Change Folder.
+        try:
+            os.makedirs(self.song_dir, exist_ok=True)
+        except OSError as exc:
+            return f"Could not prepare download folder {self.song_dir}: {exc}"
+        if not os.access(self.song_dir, os.W_OK | os.X_OK):
+            return f"Download folder is not writable: {self.song_dir}"
+        return None
+
     def download_audio(self, url, format="m4a", options=None, playlist=None):
         url = clean_url(url)
         if not is_valid_youtube_url(url):
@@ -426,6 +434,8 @@ class YouTubeAudioDownloader:
 
         try:
             self._check_cancel(options)
+            if folder_error := self._download_folder_error():
+                return {"success": False, "error": folder_error}
             video_info = self.get_video_info(url, playlist=False)
             self._check_cancel(options)
             if not video_info["success"]:
@@ -495,8 +505,10 @@ class YouTubeAudioDownloader:
                     "retry_after": error.retry_after, "request_id": request_id}
 
         try:
-            self.progress_queue.put(("progress", 0, "Loading playlist…", "Fetching playlist information before download."))
             self._check_cancel(options)
+            if folder_error := self._download_folder_error():
+                return {"success": False, "error": folder_error}
+            self.progress_queue.put(("progress", 0, "Loading playlist…", "Fetching playlist information before download."))
             playlist_info = self.get_playlist_info(playlist_url)
             self._check_cancel(options)
             if not playlist_info["success"]:

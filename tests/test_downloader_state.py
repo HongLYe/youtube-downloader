@@ -159,6 +159,32 @@ def test_saved_relative_folder_is_not_migrated(tmp_path, monkeypatch):
     assert Path("legacy/songs").is_dir()
 
 
-def test_unwritable_folder_initialization_reports_error(tmp_path):
-    with patch("core.downloader.os.access", return_value=False), pytest.raises(OSError, match="download folder"):
-        YouTubeAudioDownloader(output_dir=str(tmp_path / "out"), state_dir=str(tmp_path / "state"))
+def test_folder_creation_failure_reports_error(tmp_path):
+    output = tmp_path / "out"
+    output.write_text("")
+    with pytest.raises(OSError, match="Could not initialize download folder"):
+        YouTubeAudioDownloader(output_dir=str(output), state_dir=str(tmp_path / "state"))
+
+
+@pytest.mark.parametrize("method,url", [
+    ("download_audio", "https://www.youtube.com/watch?v=dQw4w9WgXcQ"),
+    ("download_playlist", "https://www.youtube.com/playlist?list=PL1234567890"),
+])
+def test_read_only_saved_folder_allows_startup_but_rejects_download(tmp_path, method, url):
+    state_dir = str(tmp_path / "state")
+    folder = tmp_path / "saved-folder"
+    folder.mkdir()
+    downloader = YouTubeAudioDownloader(output_dir=str(tmp_path / "out"), state_dir=state_dir)
+    assert downloader.save_settings({"download_folder": str(folder)})
+
+    with patch("core.downloader.os.access", return_value=False), patch("core.downloader.yt_dlp.YoutubeDL") as ydl:
+        restarted = YouTubeAudioDownloader(state_dir=state_dir)
+        assert restarted.song_dir == str(folder)
+        result = getattr(restarted, method)(url)
+        assert result == {"success": False, "error": f"Download folder is not writable: {folder}"}
+        ydl.assert_not_called()
+
+    replacement = tmp_path / "replacement"
+    replacement.mkdir()
+    assert restarted.save_settings({"download_folder": str(replacement)})
+    assert YouTubeAudioDownloader(state_dir=state_dir).song_dir == str(replacement)
