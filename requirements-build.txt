@@ -11,4 +11,4 @@ ruff>=0.17.8
 mypy>=2.5.0
 
 # Pre-commit
-pre-commit>=3.0.0
+pre-commit>=4.7.0
